@@ -531,6 +531,10 @@ for _,event in ipairs({"PLAYER_LOGIN","PLAYER_LOGOUT","PLAYER_ENTERING_WORLD","C
 frame:SetScript("OnEvent",function(_,event,...)
     if event=="PLAYER_LOGIN" then
         GambleRPSDB=GambleRPSDB or {}; game=GambleRPSDB.characters and GambleRPSDB.characters[me()]
+        if game and game.reveal then
+            R.announcedChoices=R.announcedChoices or {}
+            R.announcedChoices[game.id..":"..game.reveal.bout]=true
+        end
         if game and game.winner then
             R.announcedWinners=R.announcedWinners or {}; R.announcedWinners[game.id]=true
         end

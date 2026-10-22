@@ -929,6 +929,11 @@ local function OnEvent(event, ...)
         debugEnabled = GambleDONDB.debug == true
         -- Restored results remain available in details, but are not new wins.
         if session and session.winner then ui.announcedResultKey=session.id..":"..tostring(session.winner) end
+        -- Saved rolls are history, not new rolls from this login.
+        ui.announcedRolls=ui.announcedRolls or {}
+        for _,entry in ipairs(session and session.history or {}) do
+            ui.announcedRolls[session.id..":"..entry.round..":"..entry.name]=true
+        end
         if session then session.maxPlayers = 40; session.maxRounds = max(1, min(50, tonumber(session.maxRounds) or 5)) end
         if session and SamePlayer(session.host, PlayerName()) then SyncBankSession() end
         local register = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
