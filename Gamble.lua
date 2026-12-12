@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.26"
+local ADDON_VERSION = "0.19.27"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2256,15 +2256,29 @@ end
 function Gamble:RefreshItemBossPicker()
     local a=state.active
     local visible=(a and a.mode=="ITEM_DROP" or not a and state.selectedType=="ITEM_DROP") and (self.uiTab=="NEW" or self.uiTab=="DETAIL")
-    self.rosterScroll:ClearAllPoints(); self.rosterScroll:SetPoint("TOPLEFT",16,visible and -280 or -216); self.rosterScroll:SetSize(475,visible and 85 or 149)
-    if not visible then if self.itemBossStrip then self.itemBossStrip:Hide() end; return end
+    if not visible then
+        if self.itemBossStrip then self.itemBossStrip:Hide() end
+        if self.itemLootFrame then self.itemLootFrame:Hide() end
+        self.rosterScroll:SetParent(self.frame); self.rosterScroll:ClearAllPoints(); self.rosterScroll:SetPoint("TOPLEFT",16,-216); self.rosterScroll:SetSize(475,149)
+        return
+    end
     self.rulesText:Hide(); self.bossDropdown:Hide(); self.rosterHint:Hide()
-    self.rosterScroll:Show()
+    if not self.itemLootFrame then
+        local loot=CreateFrame("Frame","GambleItemLootFrame",self.frame,"BasicFrameTemplateWithInset")
+        loot:SetSize(520,420); loot:SetPoint("TOPLEFT",self.frame,"TOPRIGHT",8,0); loot:SetClampedToScreen(true)
+        loot.TitleText:SetText("Boss Drops")
+        loot.boss=loot:CreateFontString(nil,"OVERLAY","GameFontNormal"); loot.boss:SetPoint("TOPLEFT",18,-38); loot.boss:SetPoint("TOPRIGHT",-18,-38)
+        self.itemLootFrame=loot
+    end
+    self.rosterScroll:SetParent(self.itemLootFrame); self.rosterScroll:ClearAllPoints(); self.rosterScroll:SetPoint("TOPLEFT",16,-64); self.rosterScroll:SetSize(475,330)
+    self.itemLootFrame.boss:SetText(state.selectedBoss and state.selectedBoss.name or "Select a boss")
+    self.itemLootFrame:SetShown(state.selectedBoss~=nil)
+    self.rosterScroll:SetShown(state.selectedBoss~=nil)
     if not self.itemBossStrip then
         local strip=CreateFrame("ScrollFrame",nil,self.frame)
-        strip:SetPoint("TOPLEFT",18,-208); strip:SetSize(450,66); strip:EnableMouseWheel(true)
-        local content=CreateFrame("Frame",nil,strip); content:SetSize(450,66); strip:SetScrollChild(content)
-        strip:SetScript("OnMouseWheel",function(self,delta) self:SetHorizontalScroll(max(0,math.min(self.maxScroll or 0,self:GetHorizontalScroll()-delta*60))) end)
+        strip:SetPoint("TOPLEFT",18,-208); strip:SetSize(450,158); strip:EnableMouseWheel(true)
+        local content=CreateFrame("Frame",nil,strip); content:SetSize(450,158); strip:SetScrollChild(content)
+        strip:SetScript("OnMouseWheel",function(self,delta) self:SetVerticalScroll(max(0,math.min(self.maxScroll or 0,self:GetVerticalScroll()-delta*72))) end)
         self.itemBossStrip,self.itemBossContent,self.itemBossButtons=strip,content,{}
     end
     local editable=not a or (a.setupPending and SamePlayer(a.host,PlayerName()))
@@ -2285,7 +2299,7 @@ function Gamble:RefreshItemBossPicker()
             end)
             self.itemBossButtons[index]=b
         end
-        b.boss=boss; b:SetPoint("TOPLEFT",(index-1)*60,0); b.name:SetText(boss.name)
+        b.boss=boss; b:ClearAllPoints(); b:SetPoint("TOPLEFT",((index-1)%6)*72,-floor((index-1)/6)*72); b.name:SetText(boss.name)
         if b.portraitBoss~=boss then
             b.face:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
             local data,journal,instance=JournalBoss(boss)
@@ -2302,9 +2316,10 @@ function Gamble:RefreshItemBossPicker()
         if selected then b:LockHighlight() else b:UnlockHighlight() end
         b:Show()
     end
-    self.itemBossContent:SetWidth(max(450,#state.bosses*60))
-    self.itemBossStrip.maxScroll=max(0,#state.bosses*60-450)
-    self.itemBossStrip:SetHorizontalScroll(math.min(self.itemBossStrip:GetHorizontalScroll(),self.itemBossStrip.maxScroll))
+    local height=max(158,math.ceil(#state.bosses/6)*72)
+    self.itemBossContent:SetSize(450,height)
+    self.itemBossStrip.maxScroll=max(0,height-158)
+    self.itemBossStrip:SetVerticalScroll(math.min(self.itemBossStrip:GetVerticalScroll(),self.itemBossStrip.maxScroll))
     self.itemBossStrip:Show()
 end
 function Gamble:RefreshTypeDropdown()
@@ -2810,6 +2825,7 @@ end
 
 function Gamble:Refresh()
     if self.itemBossStrip then self.itemBossStrip:Hide() end
+    if self.itemLootFrame then self.itemLootFrame:Hide() end
     GambleDamageBets.main=self
     if not self.frame then return end
     if GambleUIStyle then GambleUIStyle:SetBetActive(self.actionButton,false) end
