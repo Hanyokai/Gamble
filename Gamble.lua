@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.25"
+local ADDON_VERSION = "0.19.26"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -613,6 +613,15 @@ local function RefreshInstanceDefeatScope()
     end
 end
 
+local function JournalBoss(boss)
+    local journal=_G.ForeverDungeonJournal_NS
+    local instance=ResolveInstanceDataName(BettingCreationInstanceName() or "")
+    local dungeon=journal and journal.DB and journal.DB[instance]
+    for _,entry in ipairs(dungeon and dungeon.bosses or {}) do
+        if entry.name==boss.name or (boss.npcID and entry.npcID==boss.npcID) then return entry,journal,instance end
+    end
+    return boss,journal,instance
+end
 local function LoadBossLoot(boss)
     wipe(state.lootItems)
     if not boss then return end
@@ -644,7 +653,15 @@ local function LoadBossLoot(boss)
       end
     end
     if #state.lootItems == 0 then
-        for _, fallbackItem in ipairs(boss.loot or {}) do
+        local journalBoss=JournalBoss(boss)
+        local items=boss.loot or {}
+        if journalBoss~=boss and #(journalBoss.loot or {})>0 then
+            items={}
+            for _,item in ipairs(journalBoss.loot) do
+                if type(item[1])=="number" and type(item[2])=="string" then items[#items+1]={id=item[1],name=item[2]} end
+            end
+        end
+        for _, fallbackItem in ipairs(items) do
             if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, fallbackItem.id) end
             local cachedName, cachedLink, _, _, _, _, _, _, _, cachedIcon = SafeGetItemInfo(fallbackItem.id)
             state.lootItems[#state.lootItems + 1] = {
@@ -2236,6 +2253,60 @@ function Gamble:BuildBossDropdown(level)
     end
 end
 
+function Gamble:RefreshItemBossPicker()
+    local a=state.active
+    local visible=(a and a.mode=="ITEM_DROP" or not a and state.selectedType=="ITEM_DROP") and (self.uiTab=="NEW" or self.uiTab=="DETAIL")
+    self.rosterScroll:ClearAllPoints(); self.rosterScroll:SetPoint("TOPLEFT",16,visible and -280 or -216); self.rosterScroll:SetSize(475,visible and 85 or 149)
+    if not visible then if self.itemBossStrip then self.itemBossStrip:Hide() end; return end
+    self.rulesText:Hide(); self.bossDropdown:Hide(); self.rosterHint:Hide()
+    self.rosterScroll:Show()
+    if not self.itemBossStrip then
+        local strip=CreateFrame("ScrollFrame",nil,self.frame)
+        strip:SetPoint("TOPLEFT",18,-208); strip:SetSize(450,66); strip:EnableMouseWheel(true)
+        local content=CreateFrame("Frame",nil,strip); content:SetSize(450,66); strip:SetScrollChild(content)
+        strip:SetScript("OnMouseWheel",function(self,delta) self:SetHorizontalScroll(max(0,math.min(self.maxScroll or 0,self:GetHorizontalScroll()-delta*60))) end)
+        self.itemBossStrip,self.itemBossContent,self.itemBossButtons=strip,content,{}
+    end
+    local editable=not a or (a.setupPending and SamePlayer(a.host,PlayerName()))
+    for _,b in ipairs(self.itemBossButtons) do b:Hide() end
+    for index,boss in ipairs(state.bosses) do
+        local b=self.itemBossButtons[index]
+        if not b then
+            b=CreateFrame("Button",nil,self.itemBossContent); b:SetSize(54,62)
+            b.face=b:CreateTexture(nil,"ARTWORK"); b.face:SetSize(44,44); b.face:SetPoint("TOP",0,-2)
+            if b.CreateMaskTexture then local mask=b:CreateMaskTexture(); mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"); mask:SetAllPoints(b.face); b.face:AddMaskTexture(mask) end
+            b.name=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); b.name:SetPoint("TOPLEFT",0,-48); b.name:SetPoint("TOPRIGHT",0,-48); b.name:SetWordWrap(false)
+            b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
+            b:SetScript("OnEnter",function(self) GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetText(self.boss.name); GameTooltip:AddLine("Click to view drops",1,1,1); GameTooltip:Show() end)
+            b:SetScript("OnLeave",function() GameTooltip:Hide() end)
+            b:SetScript("OnClick",function(self)
+                state.selectedBoss=self.boss; state.selectedGUID,state.selectedName=nil,nil
+                LoadBossLoot(self.boss); Gamble:Refresh()
+            end)
+            self.itemBossButtons[index]=b
+        end
+        b.boss=boss; b:SetPoint("TOPLEFT",(index-1)*60,0); b.name:SetText(boss.name)
+        if b.portraitBoss~=boss then
+            b.face:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+            local data,journal,instance=JournalBoss(boss)
+            if journal and journal.SetBossPortrait then pcall(journal.SetBossPortrait,b.face,instance,data)
+            elseif boss.encounterID and EJ_GetCreatureInfo and SetPortraitTextureFromCreatureDisplayID then
+                local ok,_,_,displayID=pcall(EJ_GetCreatureInfo,1,boss.encounterID)
+                if ok and displayID then pcall(SetPortraitTextureFromCreatureDisplayID,b.face,displayID) end
+            end
+            b.portraitBoss=boss
+        end
+        local selected=state.selectedBoss and state.selectedBoss.name==boss.name
+        b.name:SetTextColor(selected and 1 or .8,selected and .82 or .8,selected and 0 or .8)
+        b:SetEnabled(editable and not boss.defeated); b:SetAlpha(boss.defeated and .4 or 1)
+        if selected then b:LockHighlight() else b:UnlockHighlight() end
+        b:Show()
+    end
+    self.itemBossContent:SetWidth(max(450,#state.bosses*60))
+    self.itemBossStrip.maxScroll=max(0,#state.bosses*60-450)
+    self.itemBossStrip:SetHorizontalScroll(math.min(self.itemBossStrip:GetHorizontalScroll(),self.itemBossStrip.maxScroll))
+    self.itemBossStrip:Show()
+end
 function Gamble:RefreshTypeDropdown()
     if self.typeDropdown and DropDownList1 and DropDownList1:IsShown() then
         CloseDropDownMenus(); ToggleDropDownMenu(1, nil, self.typeDropdown)
@@ -2738,6 +2809,7 @@ function Gamble:RefreshBettingNavigation()
 end
 
 function Gamble:Refresh()
+    if self.itemBossStrip then self.itemBossStrip:Hide() end
     GambleDamageBets.main=self
     if not self.frame then return end
     if GambleUIStyle then GambleUIStyle:SetBetActive(self.actionButton,false) end
@@ -2837,6 +2909,7 @@ function Gamble:Refresh()
     if a and not hostSetup then UIDropDownMenu_DisableDropDown(self.bossDropdown) else UIDropDownMenu_EnableDropDown(self.bossDropdown) end
     self.rosterHint:SetShown(a and not GambleDamageBets:IsMode(a.mode) or false)
     self.rosterScroll:SetShown(a and true or false)
+    self:RefreshItemBossPicker()
     self.goldBox:SetShown(configured and true or false)
     self.silverBox:SetShown(configured and true or false)
     self.copperBox:SetShown(configured and true or false)
