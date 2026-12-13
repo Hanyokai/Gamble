@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.41"
+local ADDON_VERSION = "0.19.42"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2329,6 +2329,8 @@ function Gamble:RefreshItemBossPicker()
         state.selectedBoss=selected;displayedBosses={selected}
     end
     if self.status then self.status:SetJustifyH("CENTER") end
+    local frameWidth=(self.frame.GetWidth and self.frame:GetWidth()) or 520
+    local stripWidth=max(1,frameWidth-36)
     if not self.itemLootFrame then
         local loot=CreateFrame("Frame","GambleItemLootFrame",self.frame,"BasicFrameTemplateWithInset")
         loot:SetSize(520,420); loot:SetPoint("TOPLEFT",self.frame,"TOPRIGHT",8,0); loot:SetClampedToScreen(true)
@@ -2349,8 +2351,8 @@ function Gamble:RefreshItemBossPicker()
     self.rosterScroll:SetShown(state.selectedBoss~=nil)
     if not self.itemBossStrip then
         local strip=CreateFrame("ScrollFrame",nil,self.frame)
-        strip:SetPoint("TOPLEFT",18,-200); strip:SetSize(450,168); strip:EnableMouseWheel(true)
-        local content=CreateFrame("Frame",nil,strip); content:SetSize(450,168); strip:SetScrollChild(content)
+        strip:SetPoint("TOPLEFT",18,-200);strip:SetPoint("TOPRIGHT",-18,-200);strip:SetHeight(168);strip:EnableMouseWheel(true)
+        local content=CreateFrame("Frame",nil,strip); content:SetSize(stripWidth,168); strip:SetScrollChild(content)
         strip.bossBackground=strip:CreateTexture(nil,"BACKGROUND");strip.bossBackground:SetAllPoints(strip);strip.bossBackground:SetColorTexture(.018,.085,.135,1)
         strip:SetScript("OnMouseWheel",function(self,delta) self:SetVerticalScroll(max(0,math.min(self.maxScroll or 0,self:GetVerticalScroll()-delta*84))) end)
         self.itemBossStrip,self.itemBossContent,self.itemBossButtons=strip,content,{}
@@ -2374,7 +2376,8 @@ function Gamble:RefreshItemBossPicker()
             end)
             self.itemBossButtons[index]=b
         end
-        b.boss=boss;b:SetSize(singleBoss and 300 or 54,78);b:ClearAllPoints();b:SetPoint("TOPLEFT",singleBoss and 75 or ((index-1)%6)*72,-floor((index-1)/6)*84);b.name:SetText(boss.name);b.name:SetJustifyH("CENTER")
+        local columnWidth=stripWidth/6
+        b.boss=boss;b:SetSize(singleBoss and 300 or 54,78);b:ClearAllPoints();b:SetPoint("TOPLEFT",singleBoss and (stripWidth-300)/2 or ((index-1)%6)*columnWidth+(columnWidth-54)/2,-floor((index-1)/6)*84);b.name:SetText(boss.name);b.name:SetJustifyH("CENTER")
         if GambleBossPortraits and GambleBossPortraits.DecorateRare then GambleBossPortraits:DecorateRare(b,b.face,GambleData.IsRareBoss(boss)) end
         b.down:SetShown(boss.defeated and true or false)
         b.face:SetDesaturated(boss.defeated and true or false)
@@ -2390,13 +2393,14 @@ function Gamble:RefreshItemBossPicker()
         local selected=state.selectedBoss and state.selectedBoss.name==boss.name
         b.name:SetTextColor(selected and 1 or .8,selected and .82 or .8,selected and 0 or .8)
         b:SetEnabled(editable); b:SetAlpha(boss.defeated and .6 or 1)
-        if selected then b:LockHighlight() else b:UnlockHighlight() end
+        b:UnlockHighlight()
+        b:SetHighlightTexture(singleBoss and "" or "Interface\\Buttons\\ButtonHilight-Square","ADD")
         b:Show()
     end
     local viewportHeight=singleBoss and 96 or 168
     self.itemBossStrip:SetHeight(viewportHeight)
     local height=max(viewportHeight,math.ceil(#displayedBosses/6)*84)
-    self.itemBossContent:SetSize(450,height)
+    self.itemBossContent:SetSize(stripWidth,height)
     self.itemBossStrip.maxScroll=max(0,height-viewportHeight)
     self.itemBossStrip:SetVerticalScroll(math.min(self.itemBossStrip:GetVerticalScroll(),self.itemBossStrip.maxScroll))
     self.itemBossStrip:Show()
@@ -2647,7 +2651,12 @@ function Gamble:HandleInstanceResetMessage(message)
     return false
 end
 
+function Gamble:CloseBankPanel()
+    if GambleBankSecurity and GambleBankSecurity.DismissForInteraction then GambleBankSecurity:DismissForInteraction() end
+end
+
 function Gamble:SelectCreationCategory(kind)
+    self:CloseBankPanel()
     if state.active or (kind~="DUNGEON" and kind~="RAID") then return end
     state.creationCategory=kind;state.instanceBrowserOpen=true;state.preselectedInstance=nil
     state.selectedBoss=nil;state.selectedGUID=nil;state.selectedName=nil
@@ -2655,10 +2664,12 @@ function Gamble:SelectCreationCategory(kind)
     self:Refresh()
 end
 function Gamble:ShowCreationInstances()
+    self:CloseBankPanel()
     if state.active then return end
     state.instanceBrowserOpen=true;self:Refresh()
 end
 function Gamble:SelectCreationInstance(name)
+    self:CloseBankPanel()
     if state.active then return end
     local entry=GambleInstanceCatalog and GambleInstanceCatalog.entries[name]
     if not entry or not BOSS_FALLBACKS[name] or (GambleData.hiddenInstances or {})[name] then return end
@@ -2836,12 +2847,14 @@ local function FormatDuration(seconds)
 end
 
 function Gamble:OpenHome()
+    self:CloseBankPanel()
     if not self.frame then self:CreateUI() end
     self.uiTab="RUNNING";self.detailWagerID=nil;state.active=nil;self.betsCollapsed=false
     self.frame:Show();self:Refresh()
 end
 
 function Gamble:SelectBettingTab(tab)
+    self:CloseBankPanel()
     self.uiTab = tab == "RUNNING" and "RUNNING" or "NEW"
     self.detailWagerID = nil
     state.active = nil
@@ -2855,6 +2868,7 @@ function Gamble:SelectBettingTab(tab)
 end
 
 function Gamble:ShowWagerDetails(wager)
+    self:CloseBankPanel()
     if not wager then return end
     if wager.rps and GambleRPS then GambleRPS:ShowDetails(); return end
     if wager.don and GambleDON and GambleDON.ShowDetails then GambleDON:ShowDetails(); return end
@@ -3375,6 +3389,7 @@ function Gamble:ApplySelectedPrediction()
     SaveSession()
 end
 function Gamble:PrimaryAction()
+    self:CloseBankPanel()
     state.seriesPicks=GambleDamageBets:PreparePicks(state.active,state.seriesPicks)
     local pending = state.active
     if pending and pending.awaitingStart and not pending.setupPending and SamePlayer(pending.host, PlayerName()) and not pending.result then

@@ -649,6 +649,16 @@ function Bank:RefreshBagBankDisplay()
     return true
 end
 
+function Bank:DismissForInteraction(owner)
+    if not self.frame or not self.frame:IsShown() then return end
+    while owner do
+        -- The bank toggle and bank controls must keep their own normal behavior.
+        if owner==self.mainButton or owner==self.frame then return end
+        owner=owner.GetParent and owner:GetParent() or nil
+    end
+    self.frame:Hide()
+end
+
 function Bank:AttachToMainUI(mainFrame, settingsButton)
     if self.frame or not mainFrame then return end
     local button = CreateFrame("Button", nil, mainFrame)

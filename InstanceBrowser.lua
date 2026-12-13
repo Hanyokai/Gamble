@@ -1,5 +1,6 @@
 -- Creation-only dungeon/raid cards. All textures come from the WoW client.
 GambleInstanceBrowser = {}
+local CreateFrame=GambleUIStyle and GambleUIStyle.CreateFrame or CreateFrame
 local B=GambleInstanceBrowser
 local function Button(parent,width,label,click)
     local b=CreateFrame('Button',nil,parent,'UIPanelButtonTemplate')

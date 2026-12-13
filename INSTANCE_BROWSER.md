@@ -1,4 +1,8 @@
-# Dungeon and raid selection — 0.19.41
+# Dungeon and raid selection — 0.19.42
+
+Boss selection no longer locks a rectangular highlight. The selected single portrait has no rectangular hover texture; its rare dragon decoration is preserved. The blue viewport anchors 18 pixels from both main-window sides, with column and single-portrait positions computed from the available width.
+
+Bank Security dismisses on navigation and on mouse, wheel or user text-input interactions in addon-owned widgets, including native dropdown children. Its own controls and toggle are excluded. Background refreshes and programmatic input updates do not dismiss it. This affects panel visibility only, not bank accounting or ledger data.
 
 Wager-card hover uses a low-opacity highlight over the blue card rather than a strong gold fill. Card titles are centered. Item-drop titles and invitations use the agreed boss name (for example, `Item Drop: What will Shadow Hunter Vosh'gajin drop?`). Once a boss is selected in an item-drop wager, its detail view displays only that boss, with a centered full name and the native rare border when applicable. The creation browser still offers the full instance roster. Participant name, payment and readiness columns are centered on the same row baseline.
 

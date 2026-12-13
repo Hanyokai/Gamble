@@ -102,8 +102,25 @@ function Style:BetNavigation(main,creating,hasLiveBet)
     main.newBetTab:SetBackdropColor(creating and .14 or .025,creating and .1 or .025,creating and .025 or .025,1)
     main.newBetTab:SetBackdropBorderColor(creating and 1 or .55,creating and .82 or .45,.12,1)
 end
+function Style:WatchInteractions(frame)
+    if frame.gambleInteractionHooked then return end
+    frame.gambleInteractionHooked=true
+    local function dismiss(owner)
+        if GambleBankSecurity and GambleBankSecurity.DismissForInteraction then GambleBankSecurity:DismissForInteraction(owner) end
+    end
+    if frame.HookScript then
+        for _,event in ipairs({"OnMouseDown","OnMouseWheel"}) do
+            if not frame.HasScript or frame:HasScript(event) then frame:HookScript(event,dismiss) end
+        end
+        if frame.GetObjectType and frame:GetObjectType()=="EditBox" then
+            frame:HookScript("OnTextChanged",function(owner,userInput) if userInput then dismiss(owner) end end)
+        end
+    end
+    if frame.GetChildren then for _,child in ipairs({frame:GetChildren()}) do self:WatchInteractions(child) end end
+end
 function Style.CreateFrame(kind,name,parent,template,...)
     local frame=NativeCreateFrame(kind,name,parent,template,...)
     if kind=="Button" and template and template:find("UIPanelButtonTemplate",1,true) then Style:Button(frame) end
+    Style:WatchInteractions(frame)
     return frame
 end
