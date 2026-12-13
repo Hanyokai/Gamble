@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.39"
+local ADDON_VERSION = "0.19.40"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -435,6 +435,16 @@ local function ResolveInstanceDataName(currentName)
     return resolved
 end
 
+local function IsBossListEntry(instanceName,name)
+    if type(name)~="string" or name=="" then return false end
+    local dataName=ResolveInstanceDataName(instanceName or "")
+    local normalized=NormalizeInstanceName(name)
+    local family=GambleData.InstanceFamily and GambleData.InstanceFamily(dataName) or dataName
+    if normalized==NormalizeInstanceName(dataName) or normalized==NormalizeInstanceName(family) then return false end
+    local portraits=GambleBossPortraitData and GambleBossPortraitData[dataName]
+    return not (portraits and portraits[name] and portraits[name].source=="object")
+end
+
 local function BettingInstanceName()
     local name, kind, difficulty, _, _, _, _, instanceID = GetInstanceInfo()
     GambleDB = GambleDB or {}
@@ -554,6 +564,7 @@ local function LoadCurrentInstanceBosses()
     end
     local function AddBoss(name, encounterID, aliases, fallback, loot)
         if not name or name == "" then return end
+        if not IsBossListEntry(dataName,name) then return end
         local metadata
         for _,entry in ipairs(BOSS_FALLBACKS[dataName] or {}) do if entry.name==name or BossNameMatches(entry.name,name) then metadata=entry; break end end
         if not metadata and GambleData.authoritativeInstances and GambleData.authoritativeInstances[dataName] then return end
@@ -1424,7 +1435,6 @@ function Gamble:CloseAuxiliaryWindows()
         end
     end
     if GambleBankSecurity and GambleBankSecurity.frame then GambleBankSecurity.frame:Hide() end
-    if GambleTestMode and GambleTestMode.frame then GambleTestMode.frame:Hide() end
     if GambleRPS then GambleRPS:HideEmbedded() end
     if GambleDON and GambleDON.CloseWindows then
         if not GambleDON:CloseWindows() then self.pendingWindowClose = true end
@@ -1699,8 +1709,13 @@ function Gamble:CreateUI()
     newTab:SetScript("OnEnter",function(button) GameTooltip:SetOwner(button,"ANCHOR_LEFT");GameTooltip:SetText("New Bet",1,.82,0);GameTooltip:AddLine("Open the bet creation page.",1,1,1);GameTooltip:Show() end)
     newTab:SetScript("OnLeave",function() GameTooltip:Hide() end)
     local runningTab = MakeBettingTab("Active Bets")
-    runningTab:SetHeight(28);runningTab:SetPoint("TOPLEFT",18,-66);runningTab:SetPoint("TOPRIGHT",-18,-66)
-    runningTab:SetScript("OnClick", function() Gamble:SelectBettingTab("RUNNING") end)
+    runningTab:SetHeight(20);runningTab:SetPoint("TOPLEFT",18,-66);runningTab:SetPoint("TOPRIGHT",-18,-66)
+    local heading=runningTab:GetFontString();heading:ClearAllPoints();heading:SetPoint("LEFT",8,0);heading:SetPoint("RIGHT",-30,0);heading:SetJustifyH("LEFT")
+    runningTab.fold=runningTab:CreateFontString(nil,"OVERLAY","GameFontNormalLarge");runningTab.fold:SetPoint("RIGHT",-8,0);runningTab.fold:SetTextColor(1,.82,0)
+    runningTab:SetScript("OnClick", function()
+        if Gamble.uiTab=="RUNNING" then Gamble.betsCollapsed=not Gamble.betsCollapsed;Gamble:Refresh()
+        else Gamble.betsCollapsed=false;Gamble:SelectBettingTab("RUNNING") end
+    end)
     self.newBetTab, self.runningBetsTab = newTab, runningTab
 
     local activeBanner = CreateFrame("Button", nil, f, "BackdropTemplate")
@@ -1937,7 +1952,7 @@ function Gamble:CreateUI()
     end, Print)
 
     local settings = CreateFrame("Frame", "GambleSettingsFrame", UIParent, "BasicFrameTemplateWithInset")
-    settings:SetSize(430, 210); settings:SetPoint("CENTER"); settings:SetFrameStrata("DIALOG")
+    settings:SetSize(430,170); settings:SetPoint("CENTER"); settings:SetFrameStrata("DIALOG")
     settings:SetClampedToScreen(true); settings:SetMovable(true); settings:EnableMouse(true); settings:RegisterForDrag("LeftButton")
     settings:SetScript("OnDragStart", settings.StartMoving); settings:SetScript("OnDragStop", settings.StopMovingOrSizing)
     settings.TitleText:SetText("Gamble - Settings")
@@ -1953,11 +1968,6 @@ function Gamble:CreateUI()
     local settingsHint = settings:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     settingsHint:SetPoint("TOPLEFT", 50, -112); settingsHint:SetPoint("TOPRIGHT", -22, -112); settingsHint:SetJustifyH("LEFT")
     settingsHint:SetText("When disabled, new bets remain visible without opening  to invitation.")
-    local testButton = MakeButton(settings, 180, 26, "Open Solo Test Mode")
-    testButton:SetPoint("BOTTOMLEFT", 22, 18)
-    testButton:SetScript("OnClick", function()
-        if GambleTestMode then settings:Hide(); GambleTestMode:Open() end
-    end)
     autoPopup:SetScript("OnClick", function(button)
         GambleDB.settings = GambleDB.settings or {}
         GambleDB.settings.autoWagerPopup = button:GetChecked() and true or false
@@ -2295,6 +2305,10 @@ function Gamble:RefreshItemBossPicker()
         return
     end
     self.rulesText:Hide(); self.bossDropdown:Hide(); self.rosterHint:Hide()
+    local instance=a and a.instanceName or BettingCreationInstanceName()
+    local displayedBosses={}
+    for _,boss in ipairs(state.bosses) do if IsBossListEntry(instance,boss.name) then displayedBosses[#displayedBosses+1]=boss end end
+    if state.selectedBoss and not IsBossListEntry(instance,state.selectedBoss.name) then state.selectedBoss=nil;wipe(state.lootItems) end
     if not self.itemLootFrame then
         local loot=CreateFrame("Frame","GambleItemLootFrame",self.frame,"BasicFrameTemplateWithInset")
         loot:SetSize(520,420); loot:SetPoint("TOPLEFT",self.frame,"TOPRIGHT",8,0); loot:SetClampedToScreen(true)
@@ -2317,12 +2331,13 @@ function Gamble:RefreshItemBossPicker()
         local strip=CreateFrame("ScrollFrame",nil,self.frame)
         strip:SetPoint("TOPLEFT",18,-200); strip:SetSize(450,168); strip:EnableMouseWheel(true)
         local content=CreateFrame("Frame",nil,strip); content:SetSize(450,168); strip:SetScrollChild(content)
+        strip.bossBackground=strip:CreateTexture(nil,"BACKGROUND");strip.bossBackground:SetAllPoints(strip);strip.bossBackground:SetColorTexture(.018,.085,.135,1)
         strip:SetScript("OnMouseWheel",function(self,delta) self:SetVerticalScroll(max(0,math.min(self.maxScroll or 0,self:GetVerticalScroll()-delta*84))) end)
         self.itemBossStrip,self.itemBossContent,self.itemBossButtons=strip,content,{}
     end
     local editable=not a or (a.setupPending and SamePlayer(a.host,PlayerName()))
     for _,b in ipairs(self.itemBossButtons) do b:Hide() end
-    for index,boss in ipairs(state.bosses) do
+    for index,boss in ipairs(displayedBosses) do
         local b=self.itemBossButtons[index]
         if not b then
             b=CreateFrame("Button",nil,self.itemBossContent); b:SetSize(54,78)
@@ -2358,7 +2373,7 @@ function Gamble:RefreshItemBossPicker()
         if selected then b:LockHighlight() else b:UnlockHighlight() end
         b:Show()
     end
-    local height=max(168,math.ceil(#state.bosses/6)*84)
+    local height=max(168,math.ceil(#displayedBosses/6)*84)
     self.itemBossContent:SetSize(450,height)
     self.itemBossStrip.maxScroll=max(0,height-168)
     self.itemBossStrip:SetVerticalScroll(math.min(self.itemBossStrip:GetVerticalScroll(),self.itemBossStrip.maxScroll))
@@ -2800,7 +2815,7 @@ end
 
 function Gamble:OpenHome()
     if not self.frame then self:CreateUI() end
-    self.uiTab="RUNNING";self.detailWagerID=nil;state.active=nil
+    self.uiTab="RUNNING";self.detailWagerID=nil;state.active=nil;self.betsCollapsed=false
     self.frame:Show();self:Refresh()
 end
 
@@ -2860,20 +2875,22 @@ function Gamble:RefreshRunningCards(wagers)
     end
     for index, wager in ipairs(wagers) do
         local card = self.runningCards[index]
-        if not card or not card.details then
-            card = CreateFrame("Frame", nil, self.runningContent, "BackdropTemplate")
+        if not card then
+            card = CreateFrame("Button", nil, self.runningContent, "BackdropTemplate")
             card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
             card:SetBackdropColor(.04,.04,.04,1);card:SetBackdropBorderColor(.16,.16,.16,1)
-            card.title = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); card.title:SetPoint("TOPLEFT", 14, -12); card.title:SetPoint("TOPRIGHT", -90, -12); card.title:SetJustifyH("CENTER")
+            card.title = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); card.title:SetPoint("TOPLEFT", 14, -12); card.title:SetPoint("TOPRIGHT", -14, -12); card.title:SetJustifyH("LEFT");card.title:SetWordWrap(false)
             card.context = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); card.context:SetPoint("TOPLEFT", 14, -38); card.context:SetPoint("TOPRIGHT", -14, -38); card.context:SetJustifyH("CENTER")
             card.pick = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); card.pick:SetPoint("TOPLEFT", 14, -58); card.pick:SetPoint("TOPRIGHT", -14, -58); card.pick:SetJustifyH("CENTER")
             card.age = card:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); card.age:SetPoint("BOTTOMLEFT", 14, 12)
-            card.running = card:CreateFontString(nil, "OVERLAY", "GameFontNormal"); card.running:SetPoint("TOPRIGHT", -14, -14); card.running:SetText("|cff55ff55RUNNING|r")
+            card.running = card:CreateFontString(nil, "OVERLAY", "GameFontNormal"); card.running:SetPoint("BOTTOMRIGHT", -14, 12); card.running:SetText("|cff55ff55RUNNING|r")
             card.statusDot = card:CreateTexture(nil, "OVERLAY"); card.statusDot:SetSize(16, 16); card.statusDot:SetPoint("RIGHT", card.running, "LEFT", -5, 0); card.statusDot:SetAtlas("AlliedRace-UnlockingFrame-Checkmark", false)
-            card.details = MakeButton(card, 92, 24, "Details"); card.details:SetPoint("BOTTOMRIGHT", -12, 9); card.details:SetScript("OnClick", function(button)
-                local selected = button:GetParent().wager
-                if selected and selected.rps and GambleRPS then GambleRPS:ShowDetails()
-                elseif selected and selected.don and GambleDON and GambleDON.ShowDetails then GambleDON:ShowDetails() else Gamble:ShowWagerDetails(selected) end
+            card:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight","ADD")
+            card:SetScript("OnEnter",function(self) self.gambleHovered=true;if GambleUIStyle and self.wager then GambleUIStyle:BetCard(self,not self.wager.result) end end)
+            card:SetScript("OnLeave",function(self) self.gambleHovered=false;if GambleUIStyle and self.wager then GambleUIStyle:BetCard(self,not self.wager.result) end end)
+            card:SetScript("OnHide",function(self) self.gambleHovered=false end)
+            card:SetScript("OnClick", function(self)
+                Gamble:ShowWagerDetails(self.wager)
             end)
             self.runningCards[index] = card
         end
@@ -2914,12 +2931,14 @@ function Gamble:RefreshBettingNavigation()
         self.uiTab="RUNNING";self.detailWagerID=nil;state.active=nil
     end
     local runningView = self.uiTab == "RUNNING"
-    local hasLiveBet=false
-    for _,wager in ipairs(wagers) do if not wager.result then hasLiveBet=true;break end end
+    local liveCount=0
+    for _,wager in ipairs(wagers) do if not wager.result then liveCount=liveCount+1 end end
+    local hasLiveBet=liveCount>0
     if GambleUIStyle then GambleUIStyle:BetNavigation(self,self.uiTab=="NEW",hasLiveBet) end
-    self.runningBetsTab:SetText(#wagers > 0 and ("Active Bets (" .. #wagers .. ")") or "Active Bets (0)")
+    self.runningBetsTab:SetText("Active Bets "..liveCount.."/"..#wagers)
+    if self.runningBetsTab.fold then self.runningBetsTab.fold:SetText(self.betsCollapsed and "+" or "−") end
     self.activeBanner:Hide()
-    self.runningTitle:Hide(); self.runningScroll:SetShown(runningView)
+    self.runningTitle:Hide(); self.runningScroll:SetShown(runningView and not self.betsCollapsed)
     if runningView then self:RefreshRunningCards(wagers) end
     return runningView
 end

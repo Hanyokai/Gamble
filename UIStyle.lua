@@ -88,15 +88,17 @@ function Style:Window(frame)
     frame.gambleBlackBackground:SetColorTexture(0,0,0,1)
 end
 function Style:BetCard(card,active)
-    card:SetBackdropColor(active and .018 or .04,active and .085 or .04,active and .135 or .04,1)
-    card:SetBackdropBorderColor(active and .06 or .16,active and .18 or .16,active and .25 or .16,1)
+    local hover=card.gambleHovered==true
+    card:SetBackdropColor(hover and .13 or (active and .018 or .04),hover and .16 or (active and .085 or .04),hover and .09 or (active and .135 or .04),1)
+    card:SetBackdropBorderColor(hover and .85 or (active and .06 or .16),hover and .73 or (active and .18 or .16),hover and .2 or (active and .25 or .16),1)
     if card.title then card.title:SetTextColor(active and .51 or .5,active and .77 or .52,active and 1 or .54) end
     if card.context then card.context:SetTextColor(active and .75 or .48,active and .8 or .5,active and .85 or .52) end
     if card.pick then card.pick:SetTextColor(active and .75 or .48,active and .8 or .5,active and .85 or .52) end
 end
 function Style:BetNavigation(main,creating,hasLiveBet)
-    self:BetCard(main.runningBetsTab,hasLiveBet)
-    main.runningBetsTab:GetFontString():SetTextColor(hasLiveBet and .51 or .5,hasLiveBet and .77 or .52,hasLiveBet and 1 or .54)
+    main.runningBetsTab:SetBackdropColor(.09,.055,.022,1)
+    main.runningBetsTab:SetBackdropBorderColor(.3,.23,.13,1)
+    main.runningBetsTab:GetFontString():SetTextColor(.56,.56,.56)
     main.newBetTab:SetBackdropColor(creating and .14 or .025,creating and .1 or .025,creating and .025 or .025,1)
     main.newBetTab:SetBackdropBorderColor(creating and 1 or .55,creating and .82 or .45,.12,1)
 end
