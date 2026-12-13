@@ -484,3 +484,19 @@ GambleBossPortraitData["Stratholme: Undead"]["Maleki the Pallid"]={npcID=10438,d
 GambleBossPortraitData["Stratholme: Undead"]["Magistrate Barthilas"]={npcID=10435,displayID=10433,source="journal-identifiers"}
 GambleBossPortraitData["Stratholme: Undead"]["Ramstein the Gorger"]={npcID=10439,displayID=12818,source="journal-identifiers"}
 GambleBossPortraitData["Stratholme: Undead"]["Baron Rivendare"]={npcID=10440,displayID=10729,source="journal-identifiers"}
+
+GambleBossPortraitData["Sunken Temple"]={
+["Gasher"]={npcID=5713,displayID=6698,source="journal-identifiers"},
+["Hukku"]={npcID=5715,displayID=6702,source="journal-identifiers"},
+["Loro"]={npcID=5714,displayID=6700,source="journal-identifiers"},
+["Mijan"]={npcID=5717,displayID=6707,source="journal-identifiers"},
+["Zolo"]={npcID=5712,displayID=6699,source="journal-identifiers"},
+["Zul'Lor"]={npcID=5716,displayID=6701,source="journal-identifiers"},
+["Atal'alarion"]={npcID=8580,displayID=7873,source="journal-identifiers"},
+["Morphaz & Hazzas"]={npcID=5719,displayID=7975,source="journal-identifiers"},
+["Jammal'an the Prophet"]={npcID=5710,displayID=6708,source="journal-identifiers"},
+["Ogom the Wretched"]={npcID=5711,displayID=6709,source="journal-identifiers"},
+["Dreamscythe & Weaver"]={npcID=5721,displayID=7553,source="journal-identifiers"},
+["Shade of Eranikus"]={npcID=5709,displayID=7806,source="journal-identifiers"},
+["Avatar of Hakkar"]={npcID=8443,displayID=8053,source="journal-identifiers"},
+}

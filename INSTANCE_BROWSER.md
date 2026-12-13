@@ -1,0 +1,33 @@
+# Dungeon and raid selection — 0.19.37
+
+Instance-based bets now begin with Dungeons or Raids, then a scrollable two-column card list. Selecting a card opens that instance's boss/prediction view. The header allows changing the instance or clearing its saved boss progress. Other bet types and Active Bets hide this browser.
+
+The catalog check also found that Sunken Temple had aliases but no actual roster. Its named encounters and dedicated loot are now imported from the same journal snapshot, so it remains selectable rather than silently disappearing from the card list. The aggregate Altar Bosses heading is not imported as a creature.
+
+Level ranges are an offline factual snapshot of the installed ForeverDungeonJournal 3.0.8. No other addon is queried. Dungeons whose ranges include the player's level come first, followed by lower-level dungeons nearest that level, then higher-level ones. Within matching ranges, higher minimum levels come first. At level 60, endgame dungeons lead the list. All dungeons remain accessible. The current raid list is Hyjal Summit, Barrow Deeps, Onyxia's Lair.
+
+## Stratholme and saved kills
+
+The source lists contain 12 Living and 8 Undead encounters. The user's saved variables contained kills for every Undead encounter; Living had a later explicit progress reset. This explained the empty Undead view. Loot browsing now retains all encounters in each wing and labels old kills DOWN. Their loot remains viewable; creating a bet for a DOWN boss requires explicitly clearing progress for a fresh run. Series/readiness still use only remaining encounters. No saved data is silently erased.
+
+## Rare portraits
+
+Rare bosses use the native Blizzard silver dragon atlas `UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Silver`. A native legacy rare-frame texture is the fallback. The overlay follows the existing rare metadata and is cleared when pooled buttons are reused for ordinary bosses. There is no dependency on the journal's custom dragon image.
+
+## Card images
+
+Where a matching native LFG illustration exists in the client, the browser uses it. It probes the native path before use. Other cards have a native stone background and a boss portrait. Images from other addons are not copied.
+
+For new Forever instances, own in-game screenshots can be used as card art:
+
+1. Capture the dungeon/raid entrance or a representative room, preferably with the interface hidden.
+2. Crop to a landscape image, for example 512 × 256 pixels. Export as an uncompressed 24-bit RGB or 32-bit RGBA TGA.
+3. Store the file inside `Gamble/Media/Instances/`, for example `ShapersTerrace.tga`.
+4. Add its mapping after `GambleInstanceCatalog` is declared in `InstanceCatalog.lua`, or use the `customArt` table in its opening declaration:
+
+```lua
+GambleInstanceCatalog.customArt["Shaper's Terrace"] = "Interface\\AddOns\\Gamble\\Media\\Instances\\ShapersTerrace.tga"
+GambleInstanceCatalog.customArt["Hyjal Summit"] = "Interface\\AddOns\\Gamble\\Media\\Instances\\HyjalSummit.tga"
+```
+
+Only add mappings for files actually present. Use the actual addon folder name if it differs from Gamble. Custom art takes priority over native illustrations. Ship the images with the addon. Newly added image files may require a full game restart; editing Lua mappings requires a reload.

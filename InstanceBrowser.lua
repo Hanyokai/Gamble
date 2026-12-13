@@ -1,0 +1,92 @@
+-- Creation-only dungeon/raid cards. All textures come from the WoW client.
+GambleInstanceBrowser = {}
+local B=GambleInstanceBrowser
+local function Button(parent,width,label,click)
+    local b=CreateFrame('Button',nil,parent,'UIPanelButtonTemplate')
+    b:SetSize(width,26);b:SetText(label);b:SetScript('OnClick',click)
+    return b
+end
+function B:Hide(main)
+    if main.instanceBrowser then main.instanceBrowser:Hide() end
+    if main.instanceSelection then main.instanceSelection:Hide() end
+end
+function B:Render(main,kind,selected,open,progress)
+    if not main.instanceBrowser then
+        local f=CreateFrame('Frame',nil,main.frame)
+        f:SetAllPoints(main.frame)
+        f.dungeon=Button(f,215,'Dungeons',function() main:SelectCreationCategory('DUNGEON') end)
+        f.dungeon:SetPoint('TOPLEFT',18,-136)
+        f.raid=Button(f,215,'Raids',function() main:SelectCreationCategory('RAID') end)
+        f.raid:SetPoint('TOPLEFT',247,-136)
+        f.hint=f:CreateFontString(nil,'OVERLAY','GameFontHighlightSmall')
+        f.hint:SetPoint('TOPLEFT',20,-174);f.hint:SetPoint('TOPRIGHT',-22,-174);f.hint:SetJustifyH('LEFT')
+        f.scroll=CreateFrame('ScrollFrame',nil,f,'UIPanelScrollFrameTemplate')
+        f.scroll:SetPoint('TOPLEFT',18,-198);f.scroll:SetPoint('BOTTOMRIGHT',-38,64)
+        f.content=CreateFrame('Frame',nil,f.scroll);f.content:SetSize(450,1);f.scroll:SetScrollChild(f.content)
+        f.cards={};main.instanceBrowser=f
+        local selection=CreateFrame('Frame',nil,main.frame);selection:SetAllPoints(main.frame)
+        selection.change=Button(selection,325,'Choose instance',function() main:ShowCreationInstances() end)
+        selection.change:SetPoint('TOPLEFT',18,-132)
+        selection.clear=Button(selection,142,'Clear boss progress',function() main:ClearCreationInstanceProgress() end)
+        selection.clear:SetPoint('TOPRIGHT',-18,-132)
+        main.instanceSelection=selection
+    end
+    if selected and not open then
+        local f=main.instanceSelection
+        f.change:SetText((kind=='RAID' and 'Raid: ' or 'Dungeon: ')..selected..'  >')
+        f.clear:SetShown(progress and true or false);f:Show()
+        main.instanceBrowser:Hide()
+        return false
+    end
+    main:SetFormAreaVisible(false);main.typeDropdown:Show()
+    if main.itemBossStrip then main.itemBossStrip:Hide() end
+    if main.itemLootFrame then main.itemLootFrame:Hide() end
+    local f=main.instanceBrowser
+    main.instanceSelection:Hide();f:Show()
+    f.dungeon:SetEnabled(kind~='DUNGEON');f.raid:SetEnabled(kind~='RAID')
+    local level=UnitLevel and UnitLevel('player') or 60
+    if type(level)~='number' or level<1 then level=60 end
+    f.hint:SetText(kind and (kind=='RAID' and 'Current raids first. Select a raid.' or ('Level '..level..': matching dungeons first. Select a dungeon.')) or 'Choose Dungeons or Raids, then select an instance.')
+    local entries=kind and GambleInstanceCatalog:List(kind,level) or {}
+    if f.kind~=kind then f.scroll:SetVerticalScroll(0);f.kind=kind end
+    for _,card in ipairs(f.cards) do card:Hide() end
+    for i,entry in ipairs(entries) do
+        local c=f.cards[i]
+        if not c then
+            c=CreateFrame('Button',nil,f.content,'BackdropTemplate');c:SetSize(215,102)
+            c:SetBackdrop({bgFile='Interface\\FrameGeneral\\UI-Background-Rock',edgeFile='Interface\\Tooltips\\UI-Tooltip-Border',edgeSize=12,insets={left=3,right=3,top=3,bottom=3}})
+            c.art=c:CreateTexture(nil,'BACKGROUND');c.art:SetPoint('TOPLEFT',4,-4);c.art:SetPoint('BOTTOMRIGHT',-4,4)
+            c.art:SetTexCoord(.05,.95,.1,.9)
+            c.shade=c:CreateTexture(nil,'BORDER');c.shade:SetAllPoints(c.art);c.shade:SetColorTexture(0,0,0,.4)
+            c.face=c:CreateTexture(nil,'ARTWORK');c.face:SetSize(48,48);c.face:SetPoint('TOPRIGHT',-12,-12)
+            if c.CreateMaskTexture then local mask=c:CreateMaskTexture();mask:SetTexture('Interface\\CHARACTERFRAME\\TempPortraitAlphaMask');mask:SetAllPoints(c.face);c.face:AddMaskTexture(mask) end
+            c.title=c:CreateFontString(nil,'OVERLAY','GameFontNormal');c.title:SetPoint('TOPLEFT',12,-12);c.title:SetSize(137,44);c.title:SetJustifyH('LEFT');c.title:SetJustifyV('TOP');c.title:SetWordWrap(true)
+            c.level=c:CreateFontString(nil,'OVERLAY','GameFontHighlightSmall');c.level:SetPoint('BOTTOMLEFT',12,12)
+            c:SetHighlightTexture('Interface\\QuestFrame\\UI-QuestTitleHighlight','ADD')
+            c:SetScript('OnClick',function(self) main:SelectCreationInstance(self.entry.name) end)
+            c:SetScript('OnEnter',function(self)
+                GameTooltip:SetOwner(self,'ANCHOR_RIGHT');GameTooltip:SetText(self.entry.name)
+                GameTooltip:AddLine('Level '..self.entry.minLevel..'–'..self.entry.maxLevel,1,1,1)
+                GameTooltip:AddLine('Click to select this instance.',1,.82,0);GameTooltip:Show()
+            end)
+            c:SetScript('OnLeave',function() GameTooltip:Hide() end)
+            f.cards[i]=c
+        end
+        c.entry=entry;c:ClearAllPoints();c:SetPoint('TOPLEFT',((i-1)%2)*229,-math.floor((i-1)/2)*114)
+        c.title:SetText(entry.name);c.level:SetText('LV '..entry.minLevel..'–'..entry.maxLevel)
+        c.art:SetTexture('Interface\\FrameGeneral\\UI-Background-Rock');c.art:SetVertexColor(.65,.55,.4)
+        if entry.customArt then
+            local loaded=c.art:SetTexture(entry.customArt)
+            if loaded~=false then c.art:SetVertexColor(1,1,1) else c.art:SetTexture('Interface\\FrameGeneral\\UI-Background-Rock') end
+        elseif entry.art and GetFileIDFromPath then
+            local ok,id=pcall(GetFileIDFromPath,entry.art)
+            if ok and type(id)=='number' and id>0 then c.art:SetTexture(id);c.art:SetVertexColor(1,1,1) end
+        end
+        local first=(GambleData.instances[entry.name] or {})[1]
+        if GambleBossPortraits and first then GambleBossPortraits:Set(c.face,{name=first.name,npcID=first.npcID,instanceName=entry.name}) else c.face:SetTexture(entry.icon) end
+        c:SetBackdropBorderColor(entry.name==selected and 1 or .5,entry.name==selected and .82 or .4,.12,1)
+        c:Show()
+    end
+    f.content:SetHeight(math.max(1,math.ceil(#entries/2)*114))
+    return true
+end

@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.36"
+local ADDON_VERSION = "0.19.37"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -548,7 +548,9 @@ local function LoadCurrentInstanceBosses()
         local hadBosses, alive = #state.bosses > 0, {}
         for _, boss in ipairs(state.bosses) do if not boss.defeated then alive[#alive + 1] = boss end end
         state.allBossesDefeated = hadBosses and #alive == 0
-        state.bosses = alive
+        -- Loot browsing always shows the complete wing, including old kills.
+        -- Series and live predictions still use only encounters that remain.
+        if state.active or state.selectedType~="ITEM_DROP" then state.bosses = alive end
     end
     local function AddBoss(name, encounterID, aliases, fallback, loot)
         if not name or name == "" then return end
@@ -614,14 +616,21 @@ local function MarkCurrentBossDefeated(encounterID, encounterName)
     for index = #state.bosses, 1, -1 do
         local boss = state.bosses[index]
         if (encounterID and boss.encounterID == encounterID) or BossNameMatches(boss.name, encounterName) then
+            if not state.active and state.selectedType=="ITEM_DROP" then boss.defeated=true
+            else
             if state.selectedBoss == boss then
                 state.selectedBoss = nil; state.selectedGUID, state.selectedName = nil, nil; wipe(state.lootItems)
                 if Gamble.bossDropdown then UIDropDownMenu_SetText(Gamble.bossDropdown, "Boss: auto-detect") end
             end
             table.remove(state.bosses, index)
+            end
         end
     end
     state.allBossesDefeated = #state.bosses == 0
+    if not state.active and state.selectedType=="ITEM_DROP" then
+        state.allBossesDefeated=true
+        for _,boss in ipairs(state.bosses) do if not boss.defeated then state.allBossesDefeated=false;break end end
+    end
 end
 
 local function RefreshInstanceDefeatScope()
@@ -2299,9 +2308,9 @@ function Gamble:RefreshItemBossPicker()
     self.rosterScroll:SetShown(state.selectedBoss~=nil)
     if not self.itemBossStrip then
         local strip=CreateFrame("ScrollFrame",nil,self.frame)
-        strip:SetPoint("TOPLEFT",18,-208); strip:SetSize(450,158); strip:EnableMouseWheel(true)
-        local content=CreateFrame("Frame",nil,strip); content:SetSize(450,158); strip:SetScrollChild(content)
-        strip:SetScript("OnMouseWheel",function(self,delta) self:SetVerticalScroll(max(0,math.min(self.maxScroll or 0,self:GetVerticalScroll()-delta*72))) end)
+        strip:SetPoint("TOPLEFT",18,-200); strip:SetSize(450,168); strip:EnableMouseWheel(true)
+        local content=CreateFrame("Frame",nil,strip); content:SetSize(450,168); strip:SetScrollChild(content)
+        strip:SetScript("OnMouseWheel",function(self,delta) self:SetVerticalScroll(max(0,math.min(self.maxScroll or 0,self:GetVerticalScroll()-delta*84))) end)
         self.itemBossStrip,self.itemBossContent,self.itemBossButtons=strip,content,{}
     end
     local editable=not a or (a.setupPending and SamePlayer(a.host,PlayerName()))
@@ -2309,10 +2318,11 @@ function Gamble:RefreshItemBossPicker()
     for index,boss in ipairs(state.bosses) do
         local b=self.itemBossButtons[index]
         if not b then
-            b=CreateFrame("Button",nil,self.itemBossContent); b:SetSize(54,62)
-            b.face=b:CreateTexture(nil,"ARTWORK"); b.face:SetSize(44,44); b.face:SetPoint("TOP",0,-2)
+            b=CreateFrame("Button",nil,self.itemBossContent); b:SetSize(54,78)
+            b.face=b:CreateTexture(nil,"ARTWORK"); b.face:SetSize(44,44); b.face:SetPoint("TOP",0,-10)
             if b.CreateMaskTexture then local mask=b:CreateMaskTexture(); mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"); mask:SetAllPoints(b.face); b.face:AddMaskTexture(mask) end
-            b.name=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); b.name:SetPoint("TOPLEFT",0,-48); b.name:SetPoint("TOPRIGHT",0,-48); b.name:SetWordWrap(false)
+            b.name=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); b.name:SetPoint("TOPLEFT",0,-66); b.name:SetPoint("TOPRIGHT",0,-66); b.name:SetWordWrap(false)
+            b.down=b:CreateFontString(nil,"OVERLAY","GameFontNormalSmall");b.down:SetPoint("CENTER",b.face,"BOTTOM",0,4);b.down:SetText("DOWN");b.down:SetTextColor(1,.2,.2)
             b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
             b:SetScript("OnEnter",function(self) GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetText(self.boss.name); GameTooltip:AddLine("Click to view drops",1,1,1); GameTooltip:Show() end)
             b:SetScript("OnLeave",function() GameTooltip:Hide() end)
@@ -2322,7 +2332,10 @@ function Gamble:RefreshItemBossPicker()
             end)
             self.itemBossButtons[index]=b
         end
-        b.boss=boss; b:ClearAllPoints(); b:SetPoint("TOPLEFT",((index-1)%6)*72,-floor((index-1)/6)*72); b.name:SetText(boss.name)
+        b.boss=boss; b:ClearAllPoints(); b:SetPoint("TOPLEFT",((index-1)%6)*72,-floor((index-1)/6)*84); b.name:SetText(boss.name)
+        if GambleBossPortraits and GambleBossPortraits.DecorateRare then GambleBossPortraits:DecorateRare(b,b.face,GambleData.IsRareBoss(boss)) end
+        b.down:SetShown(boss.defeated and true or false)
+        b.face:SetDesaturated(boss.defeated and true or false)
         if b.portraitBoss~=boss then
             b.face:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
             if GambleBossPortraits then
@@ -2334,13 +2347,13 @@ function Gamble:RefreshItemBossPicker()
         end
         local selected=state.selectedBoss and state.selectedBoss.name==boss.name
         b.name:SetTextColor(selected and 1 or .8,selected and .82 or .8,selected and 0 or .8)
-        b:SetEnabled(editable and not boss.defeated); b:SetAlpha(boss.defeated and .4 or 1)
+        b:SetEnabled(editable); b:SetAlpha(boss.defeated and .6 or 1)
         if selected then b:LockHighlight() else b:UnlockHighlight() end
         b:Show()
     end
-    local height=max(158,math.ceil(#state.bosses/6)*72)
+    local height=max(168,math.ceil(#state.bosses/6)*84)
     self.itemBossContent:SetSize(450,height)
-    self.itemBossStrip.maxScroll=max(0,height-158)
+    self.itemBossStrip.maxScroll=max(0,height-168)
     self.itemBossStrip:SetVerticalScroll(math.min(self.itemBossStrip:GetVerticalScroll(),self.itemBossStrip.maxScroll))
     self.itemBossStrip:Show()
 end
@@ -2588,6 +2601,29 @@ function Gamble:HandleInstanceResetMessage(message)
         end
     end
     return false
+end
+
+function Gamble:SelectCreationCategory(kind)
+    if state.active or (kind~="DUNGEON" and kind~="RAID") then return end
+    state.creationCategory=kind;state.instanceBrowserOpen=true;state.preselectedInstance=nil
+    state.selectedBoss=nil;state.selectedGUID=nil;state.selectedName=nil
+    wipe(state.bosses);wipe(state.lootItems);wipe(state.seriesPicks);state.seriesStep=1
+    self:Refresh()
+end
+function Gamble:ShowCreationInstances()
+    if state.active then return end
+    state.instanceBrowserOpen=true;self:Refresh()
+end
+function Gamble:SelectCreationInstance(name)
+    if state.active then return end
+    local entry=GambleInstanceCatalog and GambleInstanceCatalog.entries[name]
+    if not entry or not BOSS_FALLBACKS[name] or (GambleData.hiddenInstances or {})[name] then return end
+    state.creationCategory=entry.kind;state.preselectedInstance=name;state.instanceBrowserOpen=false
+    wipe(state.seriesPicks);state.seriesStep=1;state.lastBossSyncRequest=nil
+    LoadCurrentInstanceBosses();self:Refresh()
+end
+function Gamble:ClearCreationInstanceProgress()
+    if not state.active and state.preselectedInstance then self:ResetInstanceProgress(state.preselectedInstance) end
 end
 
 function Gamble:BuildInstanceDropdown(level, menuList)
@@ -2880,6 +2916,7 @@ function Gamble:RefreshBettingNavigation()
 end
 
 function Gamble:Refresh()
+    if GambleInstanceBrowser then GambleInstanceBrowser:Hide(self) end
     if self.itemBossStrip then self.itemBossStrip:Hide() end
     if self.itemLootFrame then self.itemLootFrame:Hide() end
     GambleDamageBets.main=self
@@ -2911,7 +2948,7 @@ function Gamble:Refresh()
     local runningListVisible = self:RefreshBettingNavigation()
     if GambleDamageRace then GambleDamageRace:Render(self, state.active, state.active and state.active.mode or state.selectedType, state.active and SamePlayer(state.active.host, PlayerName())) end
     local showInstance=self.uiTab=="NEW" and not state.active and (IsBossSeries(state.selectedType) or state.selectedType=="NEXT_BOSS" or state.selectedType=="LAST_MAN_STANDING" or state.selectedType=="ITEM_DROP" or IsEncounterBetMode(state.selectedType)) or false
-    self.instanceDropdown:SetShown(showInstance)
+    self.instanceDropdown:SetShown(showInstance and not GambleInstanceBrowser)
     if state.active and state.active.mode~="BOSS_DAMAGE_SERIES" and state.active.awaitingStart and SamePlayer(state.active.host,PlayerName()) and self:CanStartBet(state.active) then
         self:StartReadyBet(state.active, true)
     end
@@ -2938,6 +2975,12 @@ function Gamble:Refresh()
         return
     elseif GambleDON and GambleDON.HideEmbedded then GambleDON:HideEmbedded() end
     self:SetFormAreaVisible(true)
+    if showInstance and GambleInstanceBrowser then
+        local selected=state.preselectedInstance
+        if GambleInstanceBrowser:Render(self,state.creationCategory,selected,state.instanceBrowserOpen,selected and self:HasInstanceProgress(selected)) then
+            self:RefreshDetailsPopup(nil);return
+        end
+    end
     local activeBeforeRoster = state.active
     if activeBeforeRoster and activeBeforeRoster.mode == "ITEM_DROP" and #state.lootItems == 0 then
         LoadCurrentInstanceBosses()
@@ -2996,11 +3039,19 @@ function Gamble:Refresh()
         else
             self.status:SetText("Set the minimum stake first. Configure the bet in the lobby.")
         end
+        if state.selectedType=="ITEM_DROP" then
+            for _,boss in ipairs(state.bosses) do if boss.defeated then self.status:SetText("DOWN marks saved kills. Clear boss progress for a fresh run.");break end end
+        end
         self.actionButton:SetText("Create Game"); self.actionButton:Enable()
         self.betsText:SetText("Creating the bet opens a lobby for your group.")
         self:RefreshDetailsPopup(nil)
         if CurrentStake() <= 0 then self.actionButton:Disable() end
         if CurrentStake() > PlayerMoney() then self.actionButton:Disable(); self.actionButton:SetText("Not Enough Gold") end
+        if state.selectedType=="ITEM_DROP" and state.allBossesDefeated then self.actionButton:Disable();self.actionButton:SetText("All bosses DOWN") end
+        if state.selectedType=="ITEM_DROP" and state.selectedBoss and state.selectedBoss.defeated then
+            self.actionButton:Disable();self.actionButton:SetText("Boss is DOWN")
+            self.status:SetText("Loot preview: this boss is DOWN. Clear boss progress for a fresh run.")
+        end
         if not (InCombatLockdown and InCombatLockdown()) then
             if #state.payments > 0 then local payment=self:GetGroupedPayment(); self.payButton:Enable(); self.payButton:SetText("Pay: " .. DisplayName(payment.name) .. " " .. Money(payment.amount)) else self.payButton:Disable(); self.payButton:SetText("No pending payment") end
         end
@@ -3291,6 +3342,14 @@ function Gamble:PrimaryAction()
     end
     local stake = CurrentStake()
     local a = state.active
+    local mode=a and a.mode or state.selectedType
+    if not a and mode=="ITEM_DROP" and state.allBossesDefeated then Print("All bosses are DOWN. Clear boss progress before creating a bet for a fresh run.");return end
+    if mode=="ITEM_DROP" and state.selectedBoss and state.selectedBoss.defeated and (not a or a.setupPending) then
+        Print("This boss is DOWN. Clear boss progress before creating a bet for a fresh run.");return
+    end
+    if not a and GambleInstanceBrowser and (IsBossSeries(mode) or mode=="NEXT_BOSS" or mode=="LAST_MAN_STANDING" or mode=="ITEM_DROP" or IsEncounterBetMode(mode)) and (not state.preselectedInstance or state.instanceBrowserOpen) then
+        Print("Choose Dungeons or Raids, then select an instance first.");return
+    end
     local moneyNeeded = stake
     if a then local prior = OwnBet(a); if prior then moneyNeeded = max(0, stake - prior.stake) end end
     if moneyNeeded > PlayerMoney() then Print("Not enough gold for this increase. Available: " .. Money(PlayerMoney()) .. "."); return end
@@ -3698,11 +3757,18 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             for i = #state.bosses, 1, -1 do
                 local boss = state.bosses[i]
                 if IsBossDefeated(current, boss.name, boss.encounterID) then
+                    if not state.active and state.selectedType=="ITEM_DROP" then boss.defeated=true
+                    else
                     if state.selectedBoss == boss then state.selectedBoss = nil; wipe(state.lootItems) end
                     table.remove(state.bosses, i)
+                    end
                 end
             end
             state.allBossesDefeated = #state.bosses == 0
+            if not state.active and state.selectedType=="ITEM_DROP" then
+                state.allBossesDefeated=true
+                for _,boss in ipairs(state.bosses) do if not boss.defeated then state.allBossesDefeated=false;break end end
+            end
             self:Refresh()
         end
         return

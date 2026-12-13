@@ -1,6 +1,23 @@
 -- Resolve NPC appearances from the client; no external addon data or artwork.
 GambleBossPortraits={queue={},pending={},serial=0,watching={}}
 local P=GambleBossPortraits
+-- Blizzard's silver rare dragon; no artwork from another addon is needed.
+function P:DecorateRare(button,portrait,rare)
+    if not button.rareDragon then
+        local dragon=button:CreateTexture(nil,"OVERLAY",nil,4)
+        dragon:SetSize(64,64);dragon:SetPoint("CENTER",portrait,"CENTER",0,0)
+        local atlas="UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Silver"
+        local ok,info=false,nil
+        if C_Texture and C_Texture.GetAtlasInfo then ok,info=pcall(C_Texture.GetAtlasInfo,atlas) end
+        if ok and info and dragon.SetAtlas then dragon:SetAtlas(atlas)
+        else
+            dragon:SetTexture("Interface\\TargetingFrame\\UI-TargetingFrame-Rare-Elite")
+            dragon:SetTexCoord(.5625,1,0,.75)
+        end
+        button.rareDragon=dragon
+    end
+    button.rareDragon:SetShown(rare and true or false)
+end
 local function number(value)
     if canaccessvalue and not canaccessvalue(value) then return nil end
     if issecretvalue and issecretvalue(value) then return nil end
