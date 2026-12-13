@@ -1,4 +1,6 @@
-# Dungeon and raid selection — 0.19.40
+# Dungeon and raid selection — 0.19.41
+
+Wager-card hover uses a low-opacity highlight over the blue card rather than a strong gold fill. Card titles are centered. Item-drop titles and invitations use the agreed boss name (for example, `Item Drop: What will Shadow Hunter Vosh'gajin drop?`). Once a boss is selected in an item-drop wager, its detail view displays only that boss, with a centered full name and the native rare border when applicable. The creation browser still offers the full instance roster. Participant name, payment and readiness columns are centered on the same row baseline.
 
 Active Bets is the home view, including when no bets exist. A single dice/plus tab on the left opens New Bet. The slim brown Favorites-style header shows live/total counts and collapses/expands the overview; from another page it returns to the overview. Normal minimap/slash opening returns home, while explicit wager-detail actions keep opening their intended details. The main canvas is black. Empty/finished overview cards use offline gray, and open wagers use friends-list blue. Cards highlight on mouseover and open details when clicked anywhere; there is no separate Details button. Completion/cancellation routes also return to the overview.
 

@@ -89,8 +89,8 @@ function Style:Window(frame)
 end
 function Style:BetCard(card,active)
     local hover=card.gambleHovered==true
-    card:SetBackdropColor(hover and .13 or (active and .018 or .04),hover and .16 or (active and .085 or .04),hover and .09 or (active and .135 or .04),1)
-    card:SetBackdropBorderColor(hover and .85 or (active and .06 or .16),hover and .73 or (active and .18 or .16),hover and .2 or (active and .25 or .16),1)
+    card:SetBackdropColor(hover and .035 or (active and .018 or .04),hover and .105 or (active and .085 or .04),hover and .14 or (active and .135 or .04),1)
+    card:SetBackdropBorderColor(hover and .55 or (active and .06 or .16),hover and .52 or (active and .18 or .16),hover and .22 or (active and .25 or .16),1)
     if card.title then card.title:SetTextColor(active and .51 or .5,active and .77 or .52,active and 1 or .54) end
     if card.context then card.context:SetTextColor(active and .75 or .48,active and .8 or .5,active and .85 or .52) end
     if card.pick then card.pick:SetTextColor(active and .75 or .48,active and .8 or .5,active and .85 or .52) end

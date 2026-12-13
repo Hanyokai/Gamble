@@ -80,9 +80,9 @@ function Ready:Render(main,wager,visible,same,me,send)
             row:SetSize(450,36)
             row:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background-Dark",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=8})
             if GambleUIStyle then GambleUIStyle:Row(row) end
-            row.name=row:CreateFontString(nil,"OVERLAY","GameFontNormalSmall"); row.name:SetPoint("TOPLEFT",8,-5)
-            row.payment=row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); row.payment:SetPoint("CENTER",0,0); row.payment:SetJustifyH("CENTER")
-            row.ready=row:CreateFontString(nil,"OVERLAY","GameFontNormalSmall"); row.ready:SetPoint("RIGHT",-8,0)
+            row.name=row:CreateFontString(nil,"OVERLAY","GameFontNormalSmall"); row.name:SetPoint("LEFT",8,0);row.name:SetWidth(142);row.name:SetJustifyH("CENTER");row.name:SetJustifyV("MIDDLE");row.name:SetWordWrap(false)
+            row.payment=row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); row.payment:SetPoint("CENTER",0,0);row.payment:SetWidth(142);row.payment:SetJustifyH("CENTER");row.payment:SetJustifyV("MIDDLE");row.payment:SetWordWrap(false)
+            row.ready=row:CreateFontString(nil,"OVERLAY","GameFontNormalSmall"); row.ready:SetPoint("RIGHT",-8,0);row.ready:SetWidth(142);row.ready:SetJustifyH("CENTER");row.ready:SetJustifyV("MIDDLE");row.ready:SetWordWrap(false)
             self.rows[index]=row
         end
         local paid=self:IsPaid(wager,name,same)

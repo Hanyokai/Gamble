@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.40"
+local ADDON_VERSION = "0.19.41"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -101,6 +101,12 @@ end
 
 local function BetLabel(mode)
     return BET_TYPES[mode] and BET_TYPES[mode].label or BET_TYPES.NEXT_PULL.label
+end
+local function WagerLabel(wager)
+    if wager and wager.mode=="ITEM_DROP" and wager.bossName and wager.bossName~="" then
+        return "Item Drop: What will "..wager.bossName.." drop?"
+    end
+    return BetLabel(wager and wager.mode)
 end
 
 local function FindWager(id)
@@ -2021,7 +2027,7 @@ function Gamble:ShowWagerInvite(sender, wager)
     local r, g, b = ClassColor(member and member.class)
     local color = string.format("|cff%02x%02x%02x", floor(r * 255), floor(g * 255), floor(b * 255))
     self.inviteHost:SetText(color .. DisplayName(sender) .. "|r opened a bet!")
-    self.inviteText:SetText(BetLabel(wager.mode) .. "\nMinimum stake: " .. Money(wager.minimum) .. (wager.maxRounds and ("\nRounds: " .. wager.maxRounds) or "") .. "\n\nView the lobby and join?")
+    self.inviteText:SetText(WagerLabel(wager) .. "\nMinimum stake: " .. Money(wager.minimum) .. (wager.maxRounds and ("\nRounds: " .. wager.maxRounds) or "") .. "\n\nView the lobby and join?")
     self.inviteFrame.wager = wager
     self.inviteFrame:Show(); self.inviteFrame:Raise()
 end
@@ -2299,6 +2305,7 @@ function Gamble:RefreshItemBossPicker()
     local a=state.active
     local visible=(a and a.mode=="ITEM_DROP" or not a and state.selectedType=="ITEM_DROP") and (self.uiTab=="NEW" or self.uiTab=="DETAIL")
     if not visible then
+        if self.status then self.status:SetJustifyH("LEFT") end
         if self.itemBossStrip then self.itemBossStrip:Hide() end
         if self.itemLootFrame then self.itemLootFrame:Hide() end
         self.rosterScroll:SetParent(self.frame); self.rosterScroll:ClearAllPoints(); self.rosterScroll:SetPoint("TOPLEFT",16,-216); self.rosterScroll:SetSize(475,149)
@@ -2309,6 +2316,19 @@ function Gamble:RefreshItemBossPicker()
     local displayedBosses={}
     for _,boss in ipairs(state.bosses) do if IsBossListEntry(instance,boss.name) then displayedBosses[#displayedBosses+1]=boss end end
     if state.selectedBoss and not IsBossListEntry(instance,state.selectedBoss.name) then state.selectedBoss=nil;wipe(state.lootItems) end
+    local fixedName=a and a.bossName and a.bossName~="" and a.bossName or nil
+    if not fixedName and a and a.setupPending and state.selectedBoss then fixedName=state.selectedBoss.name end
+    local singleBoss=fixedName~=nil
+    if singleBoss then
+        local selected
+        for _,boss in ipairs(displayedBosses) do if BossNameMatches(boss.name,fixedName) then selected=boss;break end end
+        if not selected then
+            for _,boss in ipairs(BOSS_FALLBACKS[ResolveInstanceDataName(instance or "")] or {}) do if BossNameMatches(boss.name,fixedName) then selected=boss;break end end
+        end
+        selected=selected or {name=fixedName,encounterID=a.bossEncounterID}
+        state.selectedBoss=selected;displayedBosses={selected}
+    end
+    if self.status then self.status:SetJustifyH("CENTER") end
     if not self.itemLootFrame then
         local loot=CreateFrame("Frame","GambleItemLootFrame",self.frame,"BasicFrameTemplateWithInset")
         loot:SetSize(520,420); loot:SetPoint("TOPLEFT",self.frame,"TOPRIGHT",8,0); loot:SetClampedToScreen(true)
@@ -2354,18 +2374,18 @@ function Gamble:RefreshItemBossPicker()
             end)
             self.itemBossButtons[index]=b
         end
-        b.boss=boss; b:ClearAllPoints(); b:SetPoint("TOPLEFT",((index-1)%6)*72,-floor((index-1)/6)*84); b.name:SetText(boss.name)
+        b.boss=boss;b:SetSize(singleBoss and 300 or 54,78);b:ClearAllPoints();b:SetPoint("TOPLEFT",singleBoss and 75 or ((index-1)%6)*72,-floor((index-1)/6)*84);b.name:SetText(boss.name);b.name:SetJustifyH("CENTER")
         if GambleBossPortraits and GambleBossPortraits.DecorateRare then GambleBossPortraits:DecorateRare(b,b.face,GambleData.IsRareBoss(boss)) end
         b.down:SetShown(boss.defeated and true or false)
         b.face:SetDesaturated(boss.defeated and true or false)
-        if b.portraitBoss~=boss then
+        if b.portraitBoss~=boss or b.portraitInstance~=instance then
             b.face:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
             if GambleBossPortraits then
                 GambleBossPortraits:Set(b.face,{name=boss.name,encounterID=boss.encounterID,
-                    instanceName=ResolveInstanceDataName(BettingCreationInstanceName() or ""),
+                    instanceName=ResolveInstanceDataName(instance or ""),
                     npcID=boss.npcID or (GambleData.bossNPCIDs or {})[boss.name]})
             end
-            b.portraitBoss=boss
+            b.portraitBoss=boss;b.portraitInstance=instance
         end
         local selected=state.selectedBoss and state.selectedBoss.name==boss.name
         b.name:SetTextColor(selected and 1 or .8,selected and .82 or .8,selected and 0 or .8)
@@ -2373,9 +2393,11 @@ function Gamble:RefreshItemBossPicker()
         if selected then b:LockHighlight() else b:UnlockHighlight() end
         b:Show()
     end
-    local height=max(168,math.ceil(#displayedBosses/6)*84)
+    local viewportHeight=singleBoss and 96 or 168
+    self.itemBossStrip:SetHeight(viewportHeight)
+    local height=max(viewportHeight,math.ceil(#displayedBosses/6)*84)
     self.itemBossContent:SetSize(450,height)
-    self.itemBossStrip.maxScroll=max(0,height-168)
+    self.itemBossStrip.maxScroll=max(0,height-viewportHeight)
     self.itemBossStrip:SetVerticalScroll(math.min(self.itemBossStrip:GetVerticalScroll(),self.itemBossStrip.maxScroll))
     self.itemBossStrip:Show()
 end
@@ -2879,13 +2901,14 @@ function Gamble:RefreshRunningCards(wagers)
             card = CreateFrame("Button", nil, self.runningContent, "BackdropTemplate")
             card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
             card:SetBackdropColor(.04,.04,.04,1);card:SetBackdropBorderColor(.16,.16,.16,1)
-            card.title = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); card.title:SetPoint("TOPLEFT", 14, -12); card.title:SetPoint("TOPRIGHT", -14, -12); card.title:SetJustifyH("LEFT");card.title:SetWordWrap(false)
+            card.title = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); card.title:SetPoint("TOPLEFT", 14, -12); card.title:SetPoint("TOPRIGHT", -14, -12); card.title:SetJustifyH("CENTER");card.title:SetWordWrap(false)
             card.context = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); card.context:SetPoint("TOPLEFT", 14, -38); card.context:SetPoint("TOPRIGHT", -14, -38); card.context:SetJustifyH("CENTER")
             card.pick = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); card.pick:SetPoint("TOPLEFT", 14, -58); card.pick:SetPoint("TOPRIGHT", -14, -58); card.pick:SetJustifyH("CENTER")
             card.age = card:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); card.age:SetPoint("BOTTOMLEFT", 14, 12)
             card.running = card:CreateFontString(nil, "OVERLAY", "GameFontNormal"); card.running:SetPoint("BOTTOMRIGHT", -14, 12); card.running:SetText("|cff55ff55RUNNING|r")
             card.statusDot = card:CreateTexture(nil, "OVERLAY"); card.statusDot:SetSize(16, 16); card.statusDot:SetPoint("RIGHT", card.running, "LEFT", -5, 0); card.statusDot:SetAtlas("AlliedRace-UnlockingFrame-Checkmark", false)
             card:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight","ADD")
+            local highlight=card:GetHighlightTexture();if highlight then highlight:SetAlpha(.12) end
             card:SetScript("OnEnter",function(self) self.gambleHovered=true;if GambleUIStyle and self.wager then GambleUIStyle:BetCard(self,not self.wager.result) end end)
             card:SetScript("OnLeave",function(self) self.gambleHovered=false;if GambleUIStyle and self.wager then GambleUIStyle:BetCard(self,not self.wager.result) end end)
             card:SetScript("OnHide",function(self) self.gambleHovered=false end)
@@ -2897,8 +2920,8 @@ function Gamble:RefreshRunningCards(wagers)
         card.wager = wager; card:ClearAllPoints(); card:SetPoint("TOPLEFT", 2, -2 - ((index - 1) * 124)); card:SetSize(440, 114)
         if GambleUIStyle then GambleUIStyle:BetCard(card,not wager.result) end
         local own = not wager.don and OwnBet(wager) or nil
-        local cardTitle = BetLabel(wager.mode)
-        if not wager.don and not IsBossSeries(wager.mode) and wager.bossName and wager.bossName ~= "" then
+        local cardTitle = WagerLabel(wager)
+        if wager.mode~="ITEM_DROP" and not wager.don and not IsBossSeries(wager.mode) and wager.bossName and wager.bossName ~= "" then
             cardTitle = cardTitle .. " – " .. wager.bossName
         end
         card.title:SetText(cardTitle)
@@ -3086,7 +3109,7 @@ function Gamble:Refresh()
         return
     end
     state.selectedType = a.mode
-    UIDropDownMenu_SetText(self.typeDropdown, BetLabel(a.mode))
+    UIDropDownMenu_SetText(self.typeDropdown, WagerLabel(a))
     if a.mode == "NEXT_BOSS" or a.mode == "LAST_MAN_STANDING" or a.mode == "ITEM_DROP" or IsEncounterBetMode(a.mode) then UIDropDownMenu_SetText(self.bossDropdown, a.bossName ~= "" and ("Boss: " .. a.bossName) or "Boss: auto-detect") end
     if a.setupPending then
         if SamePlayer(a.host, PlayerName()) then
@@ -3094,7 +3117,7 @@ function Gamble:Refresh()
                 local boss = a.bosses[state.seriesStep]
                 self.status:SetText(SeriesPicksComplete(state.seriesPicks, a.bosses) and "Setup complete – open the lobby for participation." or (boss and ("Boss " .. state.seriesStep .. "/" .. #a.bosses .. ": " .. boss.name .. " – choose your prediction.") or "No boss list available."))
             elseif a.mode == "ITEM_DROP" then
-                self.status:SetText(not state.selectedBoss and "Select the boss, then your item." or "Choose your item for " .. state.selectedBoss.name .. ".")
+                self.status:SetText(not state.selectedBoss and "Select the boss, then your item." or WagerLabel({mode="ITEM_DROP",bossName=state.selectedBoss.name}).." Choose your item.")
             else
                 self.status:SetText((a.mode == "NEXT_BOSS" or a.mode == "LAST_MAN_STANDING" or IsEncounterBetMode(a.mode)) and "Select the boss and your prediction, then open the lobby." or "Choose your prediction, then open the lobby.")
             end
@@ -3138,8 +3161,10 @@ function Gamble:Refresh()
                 live = tracker.firstDeath and string.format("First Death: %s – %.2fs", DisplayName(tracker.firstDeath.name), tracker.firstDeath.elapsed or 0) or string.format("Timer: %02d:%04.1f · First Death: --", floor(elapsed / 60), elapsed % 60)
             else live = "Deaths: " .. tostring(tracker.totalDeaths or 0) end
             self.status:SetText(BetLabel(a.mode) .. " – " .. live .. " · Betting closed.")
+        elseif a.mode=="ITEM_DROP" then
+            self.status:SetText(WagerLabel(a).." · Betting closed.")
         else
-            self.status:SetText(IsBossSeries(a.mode) and ("Boss series in progress – " .. (a.completedBosses or 0) .. "/" .. #a.bosses .. " scored.") or (((a.mode == "NEXT_BOSS" or a.mode == "LAST_MAN_STANDING" or a.mode == "ITEM_DROP") and ("Boss encounter " .. (a.encounterName or a.bossName or "") .. " in progress") or "Pull in progress") .. " – Betting closed."))
+            self.status:SetText(IsBossSeries(a.mode) and ("Boss series in progress – " .. (a.completedBosses or 0) .. "/" .. #a.bosses .. " scored.") or (((a.mode == "NEXT_BOSS" or a.mode == "LAST_MAN_STANDING") and ("Boss encounter " .. (a.encounterName or a.bossName or "") .. " in progress") or "Pull in progress") .. " – Betting closed."))
         end
         self.actionButton:SetText("Bet in Progress"); self.actionButton:Disable()
         if GambleUIStyle then GambleUIStyle:SetBetActive(self.actionButton,true) end
@@ -3147,7 +3172,7 @@ function Gamble:Refresh()
         if IsBossSeries(a.mode) then
             local boss = a.bosses[state.seriesStep]
             self.status:SetText(a.mode=="BOSS_DAMAGE_SERIES" and "Boss rechts wählen – Platzierungen vor dem jeweiligen Pull hier setzen." or (SeriesPicksComplete(state.seriesPicks, a.bosses) and ("All " .. #a.bosses .. " predictions complete – pay your stake or review your picks.") or (boss and ("Boss " .. state.seriesStep .. "/" .. #a.bosses .. ": " .. boss.name .. " – choose your prediction. Minimum " .. Money(a.minimum)) or "All predictions selected – pay your stake.")))
-        else self.status:SetText(BetLabel(a.mode) .. " · " .. (a.context ~= "" and (a.context .. " · ") or "") .. "Minimum " .. Money(a.minimum)) end
+        else self.status:SetText(WagerLabel(a) .. " · " .. (a.mode~="ITEM_DROP" and a.context ~= "" and (a.context .. " · ") or "") .. "Minimum " .. Money(a.minimum)) end
         local pendingNames = PendingPaymentNames(a)
         if #pendingNames > 0 then self.status:SetText("Awaiting payment from: " .. table.concat((function() local names = {}; for _, name in ipairs(pendingNames) do names[#names + 1] = DisplayName(name) end; return names end)(), ", ")) end
         local enteredStake = CurrentStake()
