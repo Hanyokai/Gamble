@@ -1,4 +1,6 @@
-# Dungeon and raid selection — 0.19.38
+# Dungeon and raid selection — 0.19.39
+
+Active Bets is now the home view, including when no bets exist. A single dice/plus tab on the left opens New Bet; the full-width Active Bets header returns to the overview. Normal minimap/slash opening returns home, while explicit wager-detail actions keep opening their intended details. The main canvas is black. Empty/finished overview cards use offline gray, and open wagers use friends-list blue. Completion/cancellation routes also return to the overview.
 
 Related wings stay together: Lower/Upper Blackrock Spire, Living/Undead Stratholme, all Dire Maul wings and all Scarlet Monastery wings. Each family is positioned by its best level match, so grouping takes priority over sorting individual wings by level. The rule and result text is hidden while the instance-card selection is open.
 

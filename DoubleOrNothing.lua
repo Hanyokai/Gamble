@@ -667,7 +667,7 @@ function DON:PreparePayout()
         Bump(); BroadcastState(); Save(); Refresh()
         Print("You won. Your own stake was accounted for; your net winnings are " .. Money(net) .. ".")
         local main = ui.main
-        if main and main.SelectBettingTab then main:SelectBettingTab("NEW") end
+        if main and main.SelectBettingTab then main:SelectBettingTab("RUNNING") end
         return
     end
     Print("Trade with " .. ShortName(session.winner) .. " and pay exactly " .. Money(WinnerAmount()) .. ". Payment is confirmed only after a successful trade.")
@@ -688,7 +688,7 @@ function DON:ConfirmAbort()
     if ui.paymentPopup then ui.paymentPopup:Hide(); ui.paymentPopup.dismissedSessionID = nil end
     Save()
     local main = ui.main
-    if main and main.SelectBettingTab then main:SelectBettingTab("NEW") else Refresh() end
+    if main and main.SelectBettingTab then main:SelectBettingTab("RUNNING") else Refresh() end
 end
 
 function DON:Abort()

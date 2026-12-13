@@ -65,6 +65,41 @@ function Style:Row(row)
     if row.SetBackdrop then row:SetBackdrop(nil) end
     Outline(row)
 end
+-- Friends-list palette is confined to the main window and wager overview.
+function Style:Window(frame)
+    local function clearBackground(owner)
+        if not owner then return end
+        if owner.GetRegions then
+            for _,region in ipairs({owner:GetRegions()}) do
+                if region.GetObjectType and region:GetObjectType()=="Texture" and region.GetDrawLayer and region:GetDrawLayer()=="BACKGROUND" then region:Hide() end
+            end
+        end
+        for _,key in ipairs({"Bg","bg","Background","background","InsetBg"}) do
+            local region=owner[key]
+            if (type(region)=="table" or type(region)=="userdata") and region.SetColorTexture then region:SetColorTexture(0,0,0,1) end
+        end
+    end
+    clearBackground(frame);clearBackground(frame.Inset)
+    if not frame.gambleBlackBackground then
+        frame.gambleBlackBackground=frame:CreateTexture(nil,"BACKGROUND",nil,-7)
+        frame.gambleBlackBackground:SetPoint("TOPLEFT",4,-4)
+        frame.gambleBlackBackground:SetPoint("BOTTOMRIGHT",-4,4)
+    end
+    frame.gambleBlackBackground:SetColorTexture(0,0,0,1)
+end
+function Style:BetCard(card,active)
+    card:SetBackdropColor(active and .018 or .04,active and .085 or .04,active and .135 or .04,1)
+    card:SetBackdropBorderColor(active and .06 or .16,active and .18 or .16,active and .25 or .16,1)
+    if card.title then card.title:SetTextColor(active and .51 or .5,active and .77 or .52,active and 1 or .54) end
+    if card.context then card.context:SetTextColor(active and .75 or .48,active and .8 or .5,active and .85 or .52) end
+    if card.pick then card.pick:SetTextColor(active and .75 or .48,active and .8 or .5,active and .85 or .52) end
+end
+function Style:BetNavigation(main,creating,hasLiveBet)
+    self:BetCard(main.runningBetsTab,hasLiveBet)
+    main.runningBetsTab:GetFontString():SetTextColor(hasLiveBet and .51 or .5,hasLiveBet and .77 or .52,hasLiveBet and 1 or .54)
+    main.newBetTab:SetBackdropColor(creating and .14 or .025,creating and .1 or .025,creating and .025 or .025,1)
+    main.newBetTab:SetBackdropBorderColor(creating and 1 or .55,creating and .82 or .45,.12,1)
+end
 function Style.CreateFrame(kind,name,parent,template,...)
     local frame=NativeCreateFrame(kind,name,parent,template,...)
     if kind=="Button" and template and template:find("UIPanelButtonTemplate",1,true) then Style:Button(frame) end

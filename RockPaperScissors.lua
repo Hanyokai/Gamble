@@ -70,14 +70,14 @@ function R:GetPendingPayment()
     if not game or not host() or not GambleBankSecurity then return end
     for _,payment in ipairs(GambleBankSecurity:GetOpenPayments()) do if payment.wagerID==game.id then return payment end end
 end
-local function returnToNew()
+local function returnToOverview()
     if view and view.paymentPopup then view.paymentPopup:Hide() end
-    if main and main.uiTab=="RPS_DETAIL" then main.uiTab="NEW"; main.detailWagerID=nil end
+    if main and main.uiTab=="RPS_DETAIL" then main.uiTab="RUNNING"; main.detailWagerID=nil end
 end
 function R:Finish()
     if not host() or not game or (game.status~="DONE" and game.status~="CANCELLED") then return end
     if self:GetPendingPayment() then printLine("Complete all payouts and refunds first."); return end
-    game.status="CLOSED"; returnToNew(); broadcast()
+    game.status="CLOSED"; returnToOverview(); broadcast()
 end
 function R:SyncSettlement()
     if host() and game and (game.status=="DONE" or game.status=="CANCELLED") and game.stake>0 and not self:GetPendingPayment() then self:Finish() end
@@ -512,7 +512,7 @@ local function receive(message,sender)
     elseif cmd=="HISTORY" then if #incoming.history<15 then incoming.history[#incoming.history+1]=p[4] end
     elseif cmd=="END" then
         local n=0; for _ in pairs(incoming.players) do n=n+1 end
-        if n==incoming.expected then game=incoming; incoming=nil; if game.status=="CLOSED" then returnToNew() end; refresh(); R:ShowInvitation() end
+        if n==incoming.expected then game=incoming; incoming=nil; if game.status=="CLOSED" then returnToOverview() end; refresh(); R:ShowInvitation() end
     end
 end
 local function money()

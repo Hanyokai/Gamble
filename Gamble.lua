@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.38"
+local ADDON_VERSION = "0.19.39"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1276,7 +1276,7 @@ local function FinalizeCancel(fromHost)
     BuildPayments(nil, true)
     for _, payment in ipairs(otherPayments) do state.payments[#state.payments + 1] = payment end
     if not fromHost and SamePlayer(a.host, PlayerName()) then Send("CANCEL_FINAL", a.id) end
-    Gamble.uiTab = "NEW"; Gamble.detailWagerID = nil
+    Gamble.uiTab = "RUNNING"; Gamble.detailWagerID = nil
     state.active = nil
     state.selectedType = nil; state.selectedBoss = nil; state.selectedGUID = nil; state.selectedName = nil
     wipe(state.seriesPicks); state.seriesStep = 1; wipe(state.lootItems)
@@ -1382,7 +1382,7 @@ function Gamble:CreateMinimapButton()
     border:SetSize(54, 54); border:SetPoint("TOPLEFT", 0, 0); border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
     button:SetScript("OnClick", function()
-        if Gamble.frame:IsShown() then Gamble.frame:Hide() else Gamble.frame:Show(); Gamble:Refresh() end
+        if Gamble.frame:IsShown() then Gamble.frame:Hide() else Gamble:OpenHome() end
     end)
     button:SetScript("OnEnter", function(selfButton)
         GameTooltip:SetOwner(selfButton, "ANCHOR_LEFT")
@@ -1654,9 +1654,11 @@ end
 function Gamble:CreateUI()
     local f = CreateFrame("Frame", "GambleMainFrame", UIParent, "BasicFrameTemplateWithInset")
     f:SetSize(520, 600); f:SetPoint("CENTER"); f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
+    f:SetClampedToScreen(true);f:SetClampRectInsets(-44,0,0,0)
     f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing); f:Hide()
     f.TitleText:SetText("Gypsy Gamble - Betting Office")
     self.frame = f
+    if GambleUIStyle then GambleUIStyle:Window(f) end
     f:HookScript("OnHide", function() Gamble:CloseAuxiliaryWindows() end)
 
     local settingsButton = CreateFrame("Button", nil, f)
@@ -1683,16 +1685,21 @@ function Gamble:CreateUI()
 
     local function MakeBettingTab(text)
         local tab = CreateFrame("Button", nil, f, "BackdropTemplate")
-        tab:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        tab:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
         tab:SetNormalFontObject("GameFontHighlight"); tab:SetHighlightFontObject("GameFontNormal")
         tab:SetText(text); tab:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         return tab
     end
-    local newTab = MakeBettingTab("New Bet")
-    newTab:SetSize(230, 28); newTab:SetPoint("TOPLEFT", 18, -66)
+    local newTab = MakeBettingTab("")
+    newTab:SetSize(44,52);newTab:SetPoint("TOPRIGHT",f,"TOPLEFT",0,-80)
+    local newIcon=newTab:CreateTexture(nil,"ARTWORK");newIcon:SetSize(27,27);newIcon:SetPoint("CENTER",-2,3)
+    newIcon:SetTexture("Interface\\Buttons\\UI-GroupLoot-Dice-Up");newIcon:SetVertexColor(1,.82,.15)
+    local plus=newTab:CreateFontString(nil,"OVERLAY","GameFontNormalLarge");plus:SetPoint("BOTTOMRIGHT",-5,5);plus:SetText("+");plus:SetTextColor(1,.82,.1)
     newTab:SetScript("OnClick", function() Gamble:SelectBettingTab("NEW") end)
+    newTab:SetScript("OnEnter",function(button) GameTooltip:SetOwner(button,"ANCHOR_LEFT");GameTooltip:SetText("New Bet",1,.82,0);GameTooltip:AddLine("Open the bet creation page.",1,1,1);GameTooltip:Show() end)
+    newTab:SetScript("OnLeave",function() GameTooltip:Hide() end)
     local runningTab = MakeBettingTab("Active Bets")
-    runningTab:SetSize(230, 28); runningTab:SetPoint("LEFT", newTab, "RIGHT", 8, 0)
+    runningTab:SetHeight(28);runningTab:SetPoint("TOPLEFT",18,-66);runningTab:SetPoint("TOPRIGHT",-18,-66)
     runningTab:SetScript("OnClick", function() Gamble:SelectBettingTab("RUNNING") end)
     self.newBetTab, self.runningBetsTab = newTab, runningTab
 
@@ -1839,7 +1846,7 @@ function Gamble:CreateUI()
     local runningTitle = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     runningTitle:SetPoint("TOP", 0, -112); runningTitle:SetJustifyH("CENTER"); runningTitle:SetText("Active Bets")
     local runningScroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-    runningScroll:SetPoint("TOPLEFT", 18, -138); runningScroll:SetPoint("BOTTOMRIGHT", -38, 54)
+    runningScroll:SetPoint("TOPLEFT", 18, -112); runningScroll:SetPoint("BOTTOMRIGHT", -38, 54)
     local runningContent = CreateFrame("Frame", nil, runningScroll); runningContent:SetSize(450, 1); runningScroll:SetScrollChild(runningContent)
     runningTitle:Hide(); runningScroll:Hide()
     self.runningTitle, self.runningScroll, self.runningContent, self.runningCards = runningTitle, runningScroll, runningContent, {}
@@ -2791,6 +2798,12 @@ local function FormatDuration(seconds)
     return minutes > 0 and (minutes .. " min " .. (seconds % 60) .. " sek") or (seconds .. " sek")
 end
 
+function Gamble:OpenHome()
+    if not self.frame then self:CreateUI() end
+    self.uiTab="RUNNING";self.detailWagerID=nil;state.active=nil
+    self.frame:Show();self:Refresh()
+end
+
 function Gamble:SelectBettingTab(tab)
     self.uiTab = tab == "RUNNING" and "RUNNING" or "NEW"
     self.detailWagerID = nil
@@ -2835,20 +2848,22 @@ function Gamble:RefreshRunningCards(wagers)
         local card = self.emptyRunningCard
         if not card then
             card = CreateFrame("Frame", nil, self.runningContent, "BackdropTemplate")
-            card:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12 })
+            card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12 })
             card.text = card:CreateFontString(nil, "OVERLAY", "GameFontDisable")
             card.text:SetPoint("CENTER")
             self.emptyRunningCard = card
         end
-        card:SetPoint("TOPLEFT", 2, -2); card:SetSize(440, 90); card.text:SetText("No active bets."); card:Show()
+        card:SetPoint("TOPLEFT", 2, -2); card:SetSize(440, 90); card.text:SetText("No active bets.")
+        if GambleUIStyle then GambleUIStyle:BetCard(card,false) end
+        card:Show()
         self.runningContent:SetHeight(96); return
     end
     for index, wager in ipairs(wagers) do
         local card = self.runningCards[index]
         if not card or not card.details then
             card = CreateFrame("Frame", nil, self.runningContent, "BackdropTemplate")
-            card:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-            card:SetBackdropColor(.04, .10, .035, .96); card:SetBackdropBorderColor(.85, .65, .08, 1)
+            card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+            card:SetBackdropColor(.04,.04,.04,1);card:SetBackdropBorderColor(.16,.16,.16,1)
             card.title = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); card.title:SetPoint("TOPLEFT", 14, -12); card.title:SetPoint("TOPRIGHT", -90, -12); card.title:SetJustifyH("CENTER")
             card.context = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); card.context:SetPoint("TOPLEFT", 14, -38); card.context:SetPoint("TOPRIGHT", -14, -38); card.context:SetJustifyH("CENTER")
             card.pick = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); card.pick:SetPoint("TOPLEFT", 14, -58); card.pick:SetPoint("TOPRIGHT", -14, -58); card.pick:SetJustifyH("CENTER")
@@ -2863,6 +2878,7 @@ function Gamble:RefreshRunningCards(wagers)
             self.runningCards[index] = card
         end
         card.wager = wager; card:ClearAllPoints(); card:SetPoint("TOPLEFT", 2, -2 - ((index - 1) * 124)); card:SetSize(440, 114)
+        if GambleUIStyle then GambleUIStyle:BetCard(card,not wager.result) end
         local own = not wager.don and OwnBet(wager) or nil
         local cardTitle = BetLabel(wager.mode)
         if not wager.don and not IsBossSeries(wager.mode) and wager.bossName and wager.bossName ~= "" then
@@ -2881,10 +2897,10 @@ function Gamble:RefreshRunningCards(wagers)
         end
         card.age:SetText("Age: " .. FormatDuration(time() - WagerStartedAt(wager)))
         if wager.result then
-            card.running:SetText("|cffff5555FINISHED|r")
+            card.running:SetText("|cff85898dFINISHED|r")
             card.statusDot:Hide()
         else
-            card.running:SetText("|cff55ff55RUNNING|r")
+            card.running:SetText("|cff82c5ffRUNNING|r")
             card.statusDot:Show()
         end
         card:Show()
@@ -2895,22 +2911,15 @@ end
 function Gamble:RefreshBettingNavigation()
     local wagers = ActiveWagers()
     if not self.uiTab then
-        if state.active then self.uiTab = "DETAIL"; self.detailWagerID = state.active.id
-        else self.uiTab = #wagers > 0 and "RUNNING" or "NEW" end
+        self.uiTab="RUNNING";self.detailWagerID=nil;state.active=nil
     end
     local runningView = self.uiTab == "RUNNING"
-    local runningTabActive = self.uiTab == "RUNNING" or self.uiTab == "DETAIL" or self.uiTab == "DON_DETAIL" or self.uiTab == "RPS_DETAIL"
-    local function StyleTab(button, active)
-        button:Enable()
-        button:SetBackdropColor(active and .42 or .08, active and .015 or .08, active and .015 or .08, .98)
-        button:SetBackdropBorderColor(active and 1 or .38, active and .68 or .38, active and .05 or .38, 1)
-        button:GetFontString():SetTextColor(active and 1 or .72, active and .82 or .72, active and .15 or .72)
-    end
-    StyleTab(self.newBetTab, self.uiTab == "NEW")
-    StyleTab(self.runningBetsTab, runningTabActive)
+    local hasLiveBet=false
+    for _,wager in ipairs(wagers) do if not wager.result then hasLiveBet=true;break end end
+    if GambleUIStyle then GambleUIStyle:BetNavigation(self,self.uiTab=="NEW",hasLiveBet) end
     self.runningBetsTab:SetText(#wagers > 0 and ("Active Bets (" .. #wagers .. ")") or "Active Bets (0)")
     self.activeBanner:Hide()
-    self.runningTitle:SetShown(runningView); self.runningScroll:SetShown(runningView)
+    self.runningTitle:Hide(); self.runningScroll:SetShown(runningView)
     if runningView then self:RefreshRunningCards(wagers) end
     return runningView
 end
@@ -3088,7 +3097,7 @@ function Gamble:Refresh()
         if a.result.encounterBet and a.result.ambiguous and SamePlayer(a.host, PlayerName()) then
             self.actionButton:SetText(state.selectedGUID and "Confirm Host Result" or "Choose Winning Option")
             self.actionButton:SetEnabled(EncounterOption(a.mode, state.selectedGUID) and true or false)
-        else self.actionButton:SetText("Back to Lobby"); self.actionButton:Enable() end
+        else self.actionButton:SetText("Back to Active Bets"); self.actionButton:Enable() end
     elseif a.mode == "LAST_MAN_STANDING" and a.lmsAmbiguous then
         self.status:SetText("AMBIGUOUS – first death could not be determined. The host must review the result.")
         if SamePlayer(a.host, PlayerName()) then
@@ -3337,7 +3346,7 @@ function Gamble:PrimaryAction()
     end
     if state.active and state.active.result then
         RemoveWager(state.active); state.active = nil; state.selectedType = nil; state.selectedBoss = nil; wipe(state.seriesPicks); state.seriesStep = 1
-        self.uiTab = "NEW"; self.detailWagerID = nil
+        self.uiTab = "RUNNING"; self.detailWagerID = nil
         UIDropDownMenu_SetText(self.typeDropdown, "Select a bet type …"); self:Refresh(); return
     end
     local stake = CurrentStake()
@@ -4619,5 +4628,5 @@ SlashCmdList.GAMBLE = function(input)
         end
     elseif command == "reset" then
         if state.active and not state.active.result then Print("An active bet cannot be reset.") else if state.active then RemoveWager(state.active) end; state.active = nil; state.selectedType = nil; state.selectedBoss = nil; wipe(state.seriesPicks); state.seriesStep = 1; UIDropDownMenu_SetText(Gamble.typeDropdown, "Select a bet type …"); UIDropDownMenu_SetText(Gamble.bossDropdown, "Boss: auto-detect"); wipe(state.payments); Gamble:Refresh() end
-    else Gamble.frame:Show(); Gamble:Refresh() end
+    else Gamble:OpenHome() end
 end
