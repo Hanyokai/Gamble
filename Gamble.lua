@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.32"
+local ADDON_VERSION = "0.19.33"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -660,6 +660,10 @@ local function LoadBossLoot(boss)
         end
     end
     table.sort(state.lootItems, function(a, b) return a.name < b.name end)
+    if GambleBossLootFilter then
+        local instance=state.active and state.active.instanceName or BettingCreationInstanceName()
+        state.lootItems=GambleBossLootFilter:Filter(state.lootItems,ResolveInstanceDataName(instance or ""),boss)
+    end
 end
 
 local function FreezeBossEligibleUnits()
@@ -2265,7 +2269,7 @@ function Gamble:RefreshItemBossPicker()
     for _,item in ipairs(items or {}) do
         if item.evidence=="forever-observed" or item.evidence=="wow-journal" then verified=verified+1 else unverified=unverified+1 end
     end
-    self.itemLootFrame.evidence:SetText(verified.." recorded / journal drops · "..unverified.." unverified legacy entries")
+    self.itemLootFrame.evidence:SetText((verified+unverified)==0 and "No boss-specific drops verified; world/shared loot is hidden." or ("Boss-specific loot · "..verified.." recorded / journal · "..unverified.." unverified"))
     self.itemLootFrame:SetShown(state.selectedBoss~=nil)
     self.rosterScroll:SetShown(state.selectedBoss~=nil)
     if not self.itemBossStrip then
