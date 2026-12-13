@@ -1,4 +1,6 @@
-# Dungeon and raid selection — 0.19.37
+# Dungeon and raid selection — 0.19.38
+
+Related wings stay together: Lower/Upper Blackrock Spire, Living/Undead Stratholme, all Dire Maul wings and all Scarlet Monastery wings. Each family is positioned by its best level match, so grouping takes priority over sorting individual wings by level. The rule and result text is hidden while the instance-card selection is open.
 
 Instance-based bets now begin with Dungeons or Raids, then a scrollable two-column card list. Selecting a card opens that instance's boss/prediction view. The header allows changing the instance or clearing its saved boss progress. Other bet types and Active Bets hide this browser.
 

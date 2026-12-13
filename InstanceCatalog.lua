@@ -39,6 +39,13 @@ GambleInstanceCatalog = { customArt={}, entries={
 ["Barrow Deeps"]={kind="RAID",minLevel=60,maxLevel=60,priority=2,icon="Interface\\Icons\\INV_Misc_Bone_ElfSkull_01"},
 ["Onyxia's Lair"]={kind="RAID",minLevel=60,maxLevel=60,priority=3,icon="Interface\\Icons\\INV_Misc_Head_Dragon_Black"},
 } }
+-- Rank each family by its best level match, then keep all of its wings together.
+GambleInstanceCatalog.families={
+    {"Lower Blackrock Spire","Upper Blackrock Spire"},
+    {"Stratholme: Living","Stratholme: Undead"},
+    {"Dire Maul East","Dire Maul West","Dire Maul North"},
+    {"Scarlet Monastery Graveyard","Scarlet Monastery Library","Scarlet Monastery Armory","Scarlet Monastery Cathedral"},
+}
 function GambleInstanceCatalog:List(kind,level)
     level=tonumber(level) or 60
     local result={}
@@ -58,6 +65,20 @@ function GambleInstanceCatalog:List(kind,level)
         if a.maxLevel~=b.maxLevel then return a.maxLevel>b.maxLevel end
         return a.name<b.name
     end)
-    return result
+    local membership,byName={},{}
+    for _,family in ipairs(self.families) do for _,name in ipairs(family) do membership[name]=family end end
+    for _,row in ipairs(result) do byName[row.name]=row end
+    local grouped,seen={},{}
+    for _,row in ipairs(result) do
+        if not seen[row.name] then
+            local family=membership[row.name]
+            if family then
+                for _,name in ipairs(family) do
+                    if byName[name] then grouped[#grouped+1]=byName[name];seen[name]=true end
+                end
+            else grouped[#grouped+1]=row;seen[row.name]=true end
+        end
+    end
+    return grouped
 end
 

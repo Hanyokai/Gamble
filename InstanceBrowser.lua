@@ -39,6 +39,8 @@ function B:Render(main,kind,selected,open,progress)
         return false
     end
     main:SetFormAreaVisible(false);main.typeDropdown:Show()
+    if main.rulesText then main.rulesText:Hide() end
+    if main.betsText then main.betsText:Hide() end
     if main.itemBossStrip then main.itemBossStrip:Hide() end
     if main.itemLootFrame then main.itemLootFrame:Hide() end
     local f=main.instanceBrowser
