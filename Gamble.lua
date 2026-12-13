@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.31"
+local ADDON_VERSION = "0.19.32"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -639,7 +639,7 @@ local function LoadBossLoot(boss)
             local cachedName, cachedLink = SafeGetItemInfo(itemID)
             itemName = itemName or cachedName or ("Item " .. itemID)
             itemLink = itemLink or cachedLink or itemName
-            state.lootItems[#state.lootItems + 1] = { id = itemID, name = itemName, link = itemLink, icon = icon }
+            state.lootItems[#state.lootItems + 1] = { id = itemID, name = itemName, link = itemLink, icon = icon, evidence="wow-journal" }
         end
       end
     end
@@ -653,6 +653,9 @@ local function LoadBossLoot(boss)
                 name = cachedName or fallbackItem.name,
                 link = cachedLink or ("|cff0070dd|Hitem:" .. fallbackItem.id .. "|h[" .. fallbackItem.name .. "]|h|r"),
                 icon = cachedIcon,
+                evidence = fallbackItem.evidence or "legacy-unverified",
+                sourceNPC = fallbackItem.sourceNPC,
+                lootSamples = fallbackItem.lootSamples,
             }
         end
     end
@@ -1265,7 +1268,7 @@ local function NewActive(id, host, minimum, targetGUID, targetName, hostStake, m
     local seriesBosses = {}
     if IsBossSeries(mode) then for _, boss in ipairs(state.bosses) do seriesBosses[#seriesBosses + 1] = { name = boss.name, encounterID = boss.encounterID, aliases = boss.aliases, npcID=boss.npcID, rare=boss.rare } end end
     local wagerLoot = {}
-    if mode == "ITEM_DROP" then for _, item in ipairs(state.lootItems) do wagerLoot[#wagerLoot + 1] = { id = item.id, name = item.name, link = item.link, icon = item.icon } end end
+    if mode == "ITEM_DROP" then for _, item in ipairs(state.lootItems) do wagerLoot[#wagerLoot + 1] = { id = item.id, name = item.name, link = item.link, icon = item.icon, evidence=item.evidence, sourceNPC=item.sourceNPC, lootSamples=item.lootSamples } end end
     local instanceName = BettingCreationInstanceName()
     state.active = { id = id, host = host, minimum = minimum, bets = {}, snapshot = snapshot, units = units, seenDead = {}, locked = false, result = nil, meter = HasNativeMeterSession(), mode = mode or "NEXT_PULL", bossName = bossName or "", bossEncounterID = tonumber(bossEncounterID), context = context or "", instanceName = instanceName, bosses = seriesBosses, lootItems = wagerLoot, seriesResults = {}, paymentStatus = {}, createdAt = tonumber(tostring(id or ""):match("^(%d+)")) or time() }
     SetPaymentStatus(state.active, host, "PAID")
@@ -2252,10 +2255,17 @@ function Gamble:RefreshItemBossPicker()
         loot:SetSize(520,420); loot:SetPoint("TOPLEFT",self.frame,"TOPRIGHT",8,0); loot:SetClampedToScreen(true)
         loot.TitleText:SetText("Boss Drops")
         loot.boss=loot:CreateFontString(nil,"OVERLAY","GameFontNormal"); loot.boss:SetPoint("TOPLEFT",18,-38); loot.boss:SetPoint("TOPRIGHT",-18,-38)
+        loot.evidence=loot:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); loot.evidence:SetPoint("TOPLEFT",18,-54); loot.evidence:SetPoint("TOPRIGHT",-18,-54)
         self.itemLootFrame=loot
     end
-    self.rosterScroll:SetParent(self.itemLootFrame); self.rosterScroll:ClearAllPoints(); self.rosterScroll:SetPoint("TOPLEFT",16,-64); self.rosterScroll:SetSize(475,330)
+    self.rosterScroll:SetParent(self.itemLootFrame); self.rosterScroll:ClearAllPoints(); self.rosterScroll:SetPoint("TOPLEFT",16,-78); self.rosterScroll:SetSize(475,316)
     self.itemLootFrame.boss:SetText(state.selectedBoss and state.selectedBoss.name or "Select a boss")
+    local verified,unverified=0,0
+    local items=a and a.lootItems and #a.lootItems>0 and a.lootItems or state.lootItems
+    for _,item in ipairs(items or {}) do
+        if item.evidence=="forever-observed" or item.evidence=="wow-journal" then verified=verified+1 else unverified=unverified+1 end
+    end
+    self.itemLootFrame.evidence:SetText(verified.." recorded / journal drops · "..unverified.." unverified legacy entries")
     self.itemLootFrame:SetShown(state.selectedBoss~=nil)
     self.rosterScroll:SetShown(state.selectedBoss~=nil)
     if not self.itemBossStrip then
@@ -2325,7 +2335,8 @@ function Gamble:LayoutLootRow(row,item,locked)
     end
     row.itemIcon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark"); row.itemIcon:Show()
     row.text:ClearAllPoints(); row.text:SetPoint("LEFT",43,0); row.text:SetPoint("RIGHT",-105,0)
-    row.text:SetText((item.link or item.name)..(locked and " |cffff5555[ASSIGNED]|r" or "")); row.text:SetTextColor(1,1,1)
+    local uncertain=item.evidence~="forever-observed" and item.evidence~="wow-journal"
+    row.text:SetText((item.link or item.name)..(uncertain and " |cffaaaaaa[Unverified]|r" or "")..(locked and " |cffff5555[ASSIGNED]|r" or "")); row.text:SetTextColor(1,1,1)
 end
 function Gamble:RefreshRoster()
     BuildRoster()
@@ -2411,6 +2422,11 @@ function Gamble:RefreshRoster()
                 end
                 local ok = hyperlink and pcall(GameTooltip.SetHyperlink, GameTooltip, hyperlink)
                 if not ok then pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. item.id) end
+                if item.evidence=="forever-observed" then
+                    GameTooltip:AddLine("Recorded drop in WoW Forever (NPC "..tostring(item.sourceNPC or "?")..").",.3,1,.3,true)
+                elseif item.evidence~="wow-journal" then
+                    GameTooltip:AddLine("Legacy drop: not verified for the current Forever loot table.",1,.65,.15,true)
+                end
                 GameTooltip:Show()
                 if GameTooltip_ShowCompareItem and IsModifiedClick and IsModifiedClick("COMPAREITEMS") then
                     pcall(GameTooltip_ShowCompareItem, GameTooltip)
@@ -3271,7 +3287,7 @@ function Gamble:PrimaryAction()
             end
             if a.mode == "ITEM_DROP" then
                 a.lootItems = {}
-                for _, item in ipairs(state.lootItems) do a.lootItems[#a.lootItems + 1] = { id = item.id, name = item.name, link = item.link, icon = item.icon } end
+                for _, item in ipairs(state.lootItems) do a.lootItems[#a.lootItems + 1] = { id = item.id, name = item.name, link = item.link, icon = item.icon, evidence=item.evidence, sourceNPC=item.sourceNPC, lootSamples=item.lootSamples } end
             end
             a.setupPending = nil
             if a.mode == "DAMAGE_RACE" then
@@ -3807,7 +3823,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
                 for _, boss in ipairs(state.bosses) do
                     if (a.bossEncounterID and boss.encounterID == a.bossEncounterID) or BossNameMatches(boss.name, a.bossName) then
                         state.selectedBoss = boss; LoadBossLoot(boss); a.lootItems = {}
-                        for _, item in ipairs(state.lootItems) do a.lootItems[#a.lootItems + 1] = { id = item.id, name = item.name, link = item.link, icon = item.icon } end
+                        for _, item in ipairs(state.lootItems) do a.lootItems[#a.lootItems + 1] = { id = item.id, name = item.name, link = item.link, icon = item.icon, evidence=item.evidence, sourceNPC=item.sourceNPC, lootSamples=item.lootSamples } end
                         break
                     end
                 end
