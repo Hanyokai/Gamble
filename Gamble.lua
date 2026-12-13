@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.27"
+local ADDON_VERSION = "0.19.28"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -613,15 +613,6 @@ local function RefreshInstanceDefeatScope()
     end
 end
 
-local function JournalBoss(boss)
-    local journal=_G.ForeverDungeonJournal_NS
-    local instance=ResolveInstanceDataName(BettingCreationInstanceName() or "")
-    local dungeon=journal and journal.DB and journal.DB[instance]
-    for _,entry in ipairs(dungeon and dungeon.bosses or {}) do
-        if entry.name==boss.name or (boss.npcID and entry.npcID==boss.npcID) then return entry,journal,instance end
-    end
-    return boss,journal,instance
-end
 local function LoadBossLoot(boss)
     wipe(state.lootItems)
     if not boss then return end
@@ -653,14 +644,7 @@ local function LoadBossLoot(boss)
       end
     end
     if #state.lootItems == 0 then
-        local journalBoss=JournalBoss(boss)
         local items=boss.loot or {}
-        if journalBoss~=boss and #(journalBoss.loot or {})>0 then
-            items={}
-            for _,item in ipairs(journalBoss.loot) do
-                if type(item[1])=="number" and type(item[2])=="string" then items[#items+1]={id=item[1],name=item[2]} end
-            end
-        end
         for _, fallbackItem in ipairs(items) do
             if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, fallbackItem.id) end
             local cachedName, cachedLink, _, _, _, _, _, _, _, cachedIcon = SafeGetItemInfo(fallbackItem.id)
@@ -2302,12 +2286,7 @@ function Gamble:RefreshItemBossPicker()
         b.boss=boss; b:ClearAllPoints(); b:SetPoint("TOPLEFT",((index-1)%6)*72,-floor((index-1)/6)*72); b.name:SetText(boss.name)
         if b.portraitBoss~=boss then
             b.face:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
-            local data,journal,instance=JournalBoss(boss)
-            if journal and journal.SetBossPortrait then pcall(journal.SetBossPortrait,b.face,instance,data)
-            elseif boss.encounterID and EJ_GetCreatureInfo and SetPortraitTextureFromCreatureDisplayID then
-                local ok,_,_,displayID=pcall(EJ_GetCreatureInfo,1,boss.encounterID)
-                if ok and displayID then pcall(SetPortraitTextureFromCreatureDisplayID,b.face,displayID) end
-            end
+            if GambleBossPortraits then GambleBossPortraits:Set(b.face,boss) end
             b.portraitBoss=boss
         end
         local selected=state.selectedBoss and state.selectedBoss.name==boss.name
