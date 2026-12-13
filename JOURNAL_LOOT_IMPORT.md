@@ -1,5 +1,7 @@
 # Dungeon Journal loot import
 
+Version 0.19.36 adds missing Forever dungeon rosters, their dedicated loot and split Stratholme wings in `Gamble_ForeverInstances.lua`. See `FOREVER_INSTANCES.md`. Counts and unmatched lists below describe the initial 0.19.35 import.
+
 Snapshot: installed ForeverDungeonJournal 3.0.8. Factual item IDs and names are imported offline; no runtime dependency or artwork is copied. Credit: Exehn / ForeverDungeonJournal.
 
 229 of 336 existing entries matched uniquely by instance and NPC ID or normalized boss name; 1188 dedicated item relationships imported. A matching list replaces the statistical list, including items previously removed by that filter. Empty or ambiguous matches never overwrite existing data. The separate SharedLoot table is applied before extraction. Trash, recipe/blueprint pools and probableLoot are excluded, matching the dedicated equipment view rather than expanded recipe tabs. This intentionally does not import recipes, even boss recipes.

@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.35"
+local ADDON_VERSION = "0.19.36"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -424,6 +424,9 @@ end
 local function ResolveInstanceDataName(currentName)
     local aliases = GambleData and GambleData.instanceAliases or {}
     local resolved = aliases[currentName] or currentName
+    if resolved=="Stratholme" and GambleData.ResolveBossInstance then
+        resolved=GambleData.ResolveBossInstance(resolved,nil,state.preselectedInstance)
+    end
     if BOSS_FALLBACKS[resolved] then return resolved end
     local wanted = NormalizeInstanceName(resolved)
     for dataName in pairs(BOSS_FALLBACKS) do
@@ -481,7 +484,12 @@ local function IsConfiguredEndBoss(a, encounterID, encounterName)
 end
 
 local function BossDefeatKey(instanceName, bossName, encounterID)
-    local instanceKey = NormalizeInstanceName(ResolveInstanceDataName(instanceName or ""))
+    if GambleData.ResolveBossInstance then instanceName=GambleData.ResolveBossInstance(instanceName,bossName,state.preselectedInstance) end
+    local dataName=ResolveInstanceDataName(instanceName or "")
+    for _,boss in ipairs(BOSS_FALLBACKS[dataName] or {}) do
+        if bossName and BossNameMatches(boss.name,bossName) then bossName=boss.name; break end
+    end
+    local instanceKey = NormalizeInstanceName(dataName)
     local bossKey = encounterID and ("id" .. tostring(encounterID)) or NormalizeInstanceName(bossName or "")
     return instanceKey .. ":" .. bossKey
 end
@@ -493,7 +501,13 @@ local function MarkBossDefeated(instanceName, bossName, encounterID)
 end
 
 local function IsBossDefeated(instanceName, bossName, encounterID)
-    return state.defeatedBosses[BossDefeatKey(instanceName, bossName, encounterID)] or state.defeatedBosses[BossDefeatKey(instanceName, bossName, nil)] or false
+    if state.defeatedBosses[BossDefeatKey(instanceName, bossName, encounterID)] or state.defeatedBosses[BossDefeatKey(instanceName, bossName, nil)] then return true end
+    -- Preserve named progress recorded before Stratholme was split, until reset.
+    local dataName=GambleData.ResolveBossInstance and GambleData.ResolveBossInstance(instanceName,bossName,state.preselectedInstance) or instanceName
+    if GambleData.InstanceFamily and GambleData.InstanceFamily(dataName)=="Stratholme" and not (state.bossResetTimes or {})[dataName] then
+        return state.defeatedBosses["stratholme:"..NormalizeInstanceName(bossName or "")] or false
+    end
+    return false
 end
 
 local function ReadSavedBossDefeats(dataName)
@@ -502,11 +516,15 @@ local function ReadSavedBossDefeats(dataName)
     if not okCount or type(count) ~= "number" then return end
     for instanceIndex = 1, count do
         local okInfo, savedName, _, _, _, locked, _, _, _, _, _, numEncounters = pcall(GetSavedInstanceInfo, instanceIndex)
-        if okInfo and savedName and ResolveInstanceDataName(savedName) == dataName and (locked or (tonumber(numEncounters) or 0) > 0)
+        local sameInstance=savedName and (ResolveInstanceDataName(savedName)==dataName or (GambleData.InstanceFamily and GambleData.InstanceFamily(savedName)==GambleData.InstanceFamily(dataName)))
+        if okInfo and sameInstance and (locked or (tonumber(numEncounters) or 0) > 0)
             and (locked or not (state.bossResetTimes or {})[dataName]) then
             for encounterIndex = 1, tonumber(numEncounters) or 0 do
                 local okEncounter, bossName, _, killed = pcall(GetSavedInstanceEncounterInfo, instanceIndex, encounterIndex)
-                if okEncounter and bossName and CanRead(killed) and killed then MarkBossDefeated(dataName, bossName, nil) end
+                if okEncounter and bossName and CanRead(killed) and killed then
+                    local scope=GambleData.ResolveBossInstance and GambleData.ResolveBossInstance(savedName,bossName,dataName) or dataName
+                    if scope==dataName then MarkBossDefeated(dataName,bossName,nil) end
+                end
             end
         end
     end
@@ -535,7 +553,9 @@ local function LoadCurrentInstanceBosses()
     local function AddBoss(name, encounterID, aliases, fallback, loot)
         if not name or name == "" then return end
         local metadata
-        for _,entry in ipairs(BOSS_FALLBACKS[dataName] or {}) do if entry.name==name then metadata=entry; break end end
+        for _,entry in ipairs(BOSS_FALLBACKS[dataName] or {}) do if entry.name==name or BossNameMatches(entry.name,name) then metadata=entry; break end end
+        if not metadata and GambleData.authoritativeInstances and GambleData.authoritativeInstances[dataName] then return end
+        if metadata then name=metadata.name; aliases=metadata.aliases or aliases end
         for _, existing in ipairs(state.bosses) do
             if existing.name == name then
                 existing.encounterID = existing.encounterID or encounterID
@@ -563,7 +583,7 @@ local function LoadCurrentInstanceBosses()
             for index = 1, 200 do
                 local id, name = EJ_GetInstanceByIndex(index, isRaid)
                 if not id then break end
-                if name == currentName then journalID = id; break end
+                if name == currentName or (GambleData.InstanceFamily and GambleData.InstanceFamily(name)==GambleData.InstanceFamily(dataName)) then journalID = id; break end
             end
             if journalID then break end
         end
@@ -584,6 +604,7 @@ end
 
 local function MarkCurrentBossDefeated(encounterID, encounterName)
     local instanceName = BettingInstanceName()
+    if GambleData.ResolveBossInstance then instanceName=GambleData.ResolveBossInstance(instanceName,encounterName,state.preselectedInstance) end
     local alreadyKnown = IsBossDefeated(instanceName, encounterName, encounterID)
     MarkBossDefeated(instanceName, encounterName, encounterID)
     if instanceName and not alreadyKnown then
@@ -606,7 +627,8 @@ end
 local function RefreshInstanceDefeatScope()
     local instanceName, instanceType = BettingInstanceName()
     local inside = instanceType == "party" or instanceType == "raid"
-    local key = inside and NormalizeInstanceName(ResolveInstanceDataName(instanceName or "")) or nil
+    local family=GambleData.InstanceFamily and GambleData.InstanceFamily(instanceName) or instanceName
+    local key = inside and NormalizeInstanceName(family or "") or nil
     if key ~= state.defeatedInstance then
         wipe(state.defeatedBosses)
         state.defeatedInstance = key
@@ -1276,6 +1298,7 @@ local function NewActive(id, host, minimum, targetGUID, targetName, hostStake, m
     local wagerLoot = {}
     if mode == "ITEM_DROP" then for _, item in ipairs(state.lootItems) do wagerLoot[#wagerLoot + 1] = { id = item.id, name = item.name, link = item.link, icon = item.icon, evidence=item.evidence, sourceNPC=item.sourceNPC, lootSamples=item.lootSamples } end end
     local instanceName = BettingCreationInstanceName()
+    if instanceName then instanceName=ResolveInstanceDataName(instanceName) end
     state.active = { id = id, host = host, minimum = minimum, bets = {}, snapshot = snapshot, units = units, seenDead = {}, locked = false, result = nil, meter = HasNativeMeterSession(), mode = mode or "NEXT_PULL", bossName = bossName or "", bossEncounterID = tonumber(bossEncounterID), context = context or "", instanceName = instanceName, bosses = seriesBosses, lootItems = wagerLoot, seriesResults = {}, paymentStatus = {}, createdAt = tonumber(tostring(id or ""):match("^(%d+)")) or time() }
     SetPaymentStatus(state.active, host, "PAID")
     state.active.awaitingStart = true
@@ -2507,6 +2530,7 @@ function Gamble:HasInstanceProgress(name)
     for key,defeated in pairs(state.defeatedBosses or {}) do
         if defeated and key:sub(1,#prefix)==prefix then return true end
     end
+    for _,boss in ipairs(BOSS_FALLBACKS[dataName] or {}) do if IsBossDefeated(dataName,boss.name,boss.encounterID) then return true end end
     return false
 end
 function Gamble:ResetInstanceProgress(name,stamp,fromPeer)
@@ -2549,6 +2573,11 @@ function Gamble:HandleInstanceResetMessage(message)
                 local before,after=template:sub(1,marker-1),template:sub(marker+2)
                 if message:sub(1,#before)==before and (#after==0 or message:sub(-#after)==after) then
                     local name=message:sub(#before+1,#message-#after):match("^%s*(.-)%s*$")
+                    if name=="Stratholme" and BOSS_FALLBACKS["Stratholme: Living"] then
+                        local living=self:ResetInstanceProgress("Stratholme: Living")
+                        local undead=self:ResetInstanceProgress("Stratholme: Undead")
+                        return living or undead
+                    end
                     local resolved=ResolveInstanceDataName(name)
                     if BOSS_FALLBACKS[resolved] then return self:ResetInstanceProgress(resolved) end
                     for dataName in pairs(BOSS_FALLBACKS) do
@@ -2564,7 +2593,7 @@ end
 function Gamble:BuildInstanceDropdown(level, menuList)
     level = level or 1
     local entries = {}
-    for name, bosses in pairs(BOSS_FALLBACKS) do if #bosses > 0 then entries[#entries+1] = name end end
+    for name, bosses in pairs(BOSS_FALLBACKS) do if #bosses > 0 and not (GambleData.hiddenInstances or {})[name] then entries[#entries+1] = name end end
     table.sort(entries)
     local function Add(name)
         local info = UIDropDownMenu_CreateInfo(); info.text = name or "Automatic (current / last instance)"
@@ -2583,6 +2612,7 @@ function Gamble:BuildInstanceDropdown(level, menuList)
     end
     Add(nil)
     local last=BettingInstanceName()
+    last=last and ResolveInstanceDataName(last)
     if last and self:HasInstanceProgress(last) then
         local resetInfo=UIDropDownMenu_CreateInfo(); resetInfo.text="Clear boss progress: "..last; resetInfo.notCheckable=true
         resetInfo.func=function() CloseDropDownMenus(); Gamble:ResetInstanceProgress(last) end
@@ -2591,9 +2621,9 @@ function Gamble:BuildInstanceDropdown(level, menuList)
     local nearby = GambleData.GetZoneInstances()
     local current = BettingInstanceName()
     local shown = {}
-    for _, name in ipairs(nearby) do if BOSS_FALLBACKS[name] and not shown[name] then Add(name); shown[name]=true end end
+    for _, name in ipairs(nearby) do if BOSS_FALLBACKS[name] and not (GambleData.hiddenInstances or {})[name] and not shown[name] then Add(name); shown[name]=true end end
     current = current and ResolveInstanceDataName(current)
-    if current and BOSS_FALLBACKS[current] and not shown[current] then Add(current) end
+    if current and BOSS_FALLBACKS[current] and not (GambleData.hiddenInstances or {})[current] and not shown[current] then Add(current) end
     for i=1,#entries,12 do
         local info=UIDropDownMenu_CreateInfo(); info.text=entries[i].." – "..entries[math.min(i+11,#entries)]
         info.hasArrow=true; info.notCheckable=true; info.menuList=i; UIDropDownMenu_AddButton(info,level)
@@ -3639,7 +3669,8 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
     if command == "BOSS_PROGRESS_GET" or command == "BOSS_PROGRESS" then
         if not CanRead(sender) or SamePlayer(sender, PlayerName()) then return end
         local current = BettingInstanceName()
-        if not current or ResolveInstanceDataName(current) ~= p[2] then return end
+        local sameInstance=current and (ResolveInstanceDataName(current)==p[2] or (GambleData.InstanceFamily and GambleData.InstanceFamily(current)==GambleData.InstanceFamily(p[2])))
+        if not sameInstance or not BOSS_FALLBACKS[p[2]] then return end
         local reset=(state.bossResetTimes or {})[p[2]] or 0
         local remoteReset=tonumber(command=="BOSS_PROGRESS_GET" and p[3] or p[5]) or 0
         if remoteReset~=reset then
@@ -3651,7 +3682,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             local now = GetTime()
             if now - (state.bossSyncReplies[sender] or -10) < 3 then return end
             state.bossSyncReplies[sender] = now
-            local prefix = NormalizeInstanceName(ResolveInstanceDataName(current)) .. ":"
+            local prefix = NormalizeInstanceName(p[2]) .. ":"
             for key in pairs(state.defeatedBosses) do
                 if key:sub(1, #prefix) == prefix then
                     local bossKey = key:sub(#prefix + 1)
@@ -3662,7 +3693,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         else
             local bossName, encounterID = p[3] or "", tonumber(p[4])
             if bossName == "" and not encounterID then return end
-            MarkBossDefeated(current, bossName, encounterID)
+            MarkBossDefeated(p[2], bossName, encounterID)
             -- Update available options only; never rewrite an already-created series.
             for i = #state.bosses, 1, -1 do
                 local boss = state.bosses[i]

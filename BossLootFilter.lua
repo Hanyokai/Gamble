@@ -426,7 +426,22 @@ function GambleBossLootFilter:Filter(items,instance,boss)
     local list=self.entries[instance or ""]
     local record=list and boss and list[boss.name]
     local result,seen={},{}
-    if not record then return result end
+    if not record then
+        -- New raid rosters have no offline loot snapshot yet. Accept only the
+        -- client's dedicated encounter loot, never arbitrary observed items.
+        if GambleData and (GambleData.nativeRaidInstances or {})[instance] then
+            local known
+            for _,entry in ipairs(GambleData.instances[instance] or {}) do
+                if boss and entry.name==boss.name and (not boss.npcID or not entry.npcID or entry.npcID==boss.npcID) then known=true; break end
+            end
+            if known then
+                for _,item in ipairs(items or {}) do
+                    if item.evidence=="wow-journal" and not seen[item.id] then result[#result+1]=item; seen[item.id]=true end
+                end
+            end
+        end
+        return result
+    end
     if boss.npcID and record.npcID>0 and boss.npcID~=record.npcID then return result end
     for _,item in ipairs(items or {}) do
         if record.allow[item.id] and not seen[item.id] then

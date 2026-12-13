@@ -412,3 +412,75 @@ GambleBossPortraitData = {
         ["Wushoolay"] = { npcID=15085, displayID=15269, source="classic" },
     },
 }
+
+-- Additional native appearance IDs for the imported Forever dungeons and split wings.
+-- Factual IDs only, from installed ForeverDungeonJournal 3.0.8 Data/Bosses.lua.
+GambleBossPortraitData["Krol'dok Stronghold"] = GambleBossPortraitData["Krol'dok Stronghold"] or {}
+GambleBossPortraitData["Krol'dok Stronghold"]["Slavecrusher Grox"]={npcID=258966,displayID=141217,source="journal-identifiers"}
+GambleBossPortraitData["Krol'dok Stronghold"]["Twilight Commander Zarmok"]={npcID=258972,displayID=141219,source="journal-identifiers"}
+GambleBossPortraitData["Krol'dok Stronghold"]["War Handler Ashka"]={npcID=259281,displayID=141443,source="journal-identifiers"}
+GambleBossPortraitData["Krol'dok Stronghold"]["Nar'gurk"]={npcID=258964,displayID=141215,source="journal-identifiers"}
+GambleBossPortraitData["Krol'dok Stronghold"]["Bossman Toof"]={npcID=264773,displayID=14424,source="journal-identifiers"}
+GambleBossPortraitData["Krol'dok Stronghold"]["Kroog"]={npcID=262716,displayID=17273,source="journal-identifiers"}
+GambleBossPortraitData["Krol'dok Stronghold"]["Overlord Mugg"]={npcID=258968,displayID=141218,source="journal-identifiers"}
+GambleBossPortraitData["Blackmaw Hold"] = GambleBossPortraitData["Blackmaw Hold"] or {}
+GambleBossPortraitData["Blackmaw Hold"]["Impaan the Imprisoner"]={npcID=247206,displayID=130432,source="journal-identifiers"}
+GambleBossPortraitData["Blackmaw Hold"]["Bonesnout the Unbroken"]={npcID=247198,displayID=130427,source="journal-identifiers"}
+GambleBossPortraitData["Blackmaw Hold"]["Moontouched Wanderer"]={npcID=269104,displayID=12235,source="journal-identifiers"}
+GambleBossPortraitData["Blackmaw Hold"]["Gortek the Apprentice"]={npcID=269111,displayID=145808,source="journal-identifiers"}
+GambleBossPortraitData["Blackmaw Hold"]["Tunnelweb Matriarch"]={npcID=250034,displayID=2424,source="journal-identifiers"}
+GambleBossPortraitData["Blackmaw Hold"]["Sabella No-Eyes"]={npcID=269151,displayID=6829,source="journal-identifiers"}
+GambleBossPortraitData["Blackmaw Hold"]["Mopes"]={npcID=247412,displayID=130499,source="journal-identifiers"}
+GambleBossPortraitData["Blackmaw Hold"]["Withermaw"]={npcID=247195,displayID=140708,source="journal-identifiers"}
+GambleBossPortraitData["Blackmaw Hold"]["Elder Shaman Bloodmane"]={npcID=247209,displayID=130440,source="journal-identifiers"}
+GambleBossPortraitData["Blackmaw Hold"]["Blackmaw Behemoth"]={npcID=247207,displayID=130436,source="journal-identifiers"}
+GambleBossPortraitData["Blackmaw Hold"]["Unbound Spirit"]={npcID=247231,displayID=131644,source="journal-identifiers"}
+GambleBossPortraitData["Blackmaw Hold"]["Varrox Bleakhoof"]={npcID=247234,displayID=130447,source="journal-identifiers"}
+GambleBossPortraitData["Shaper's Terrace"] = GambleBossPortraitData["Shaper's Terrace"] or {}
+GambleBossPortraitData["Shaper's Terrace"]["Titanosaur"]={npcID=253201,displayID=142989,source="journal-identifiers"}
+GambleBossPortraitData["Shaper's Terrace"]["Venomridge"]={npcID=261813,displayID=144511,source="journal-identifiers"}
+GambleBossPortraitData["Shaper's Terrace"]["Thunderhoof"]={npcID=261812,displayID=144514,source="journal-identifiers"}
+GambleBossPortraitData["Shaper's Terrace"]["Direhorn Matriarch"]={npcID=262127,displayID=144515,source="journal-identifiers"}
+GambleBossPortraitData["Shaper's Terrace"]["Cinder"]={npcID=261974,displayID=143035,source="journal-identifiers"}
+GambleBossPortraitData["Shaper's Terrace"]["Bolt"]={npcID=262081,displayID=143063,source="journal-identifiers"}
+GambleBossPortraitData["Shaper's Terrace"]["Snowtalon"]={npcID=262297,displayID=143122,source="journal-identifiers"}
+GambleBossPortraitData["Shaper's Terrace"]["Vitrix"]={npcID=272561,displayID=147098,source="journal-identifiers"}
+GambleBossPortraitData["Shaper's Terrace"]["Izha'Rel and Tor'Rel"]={npcID=253218,displayID=143040,source="journal-identifiers"}
+GambleBossPortraitData["Shaper's Terrace"]["Nanaya"]={npcID=261809,displayID=143832,source="journal-identifiers"}
+GambleBossPortraitData["Shaper's Terrace"]["King Op"]={npcID=261993,displayID=143129,source="journal-identifiers"}
+GambleBossPortraitData["The Drowned City"] = GambleBossPortraitData["The Drowned City"] or {}
+GambleBossPortraitData["The Drowned City"]["Zul'Alai"]={npcID=258905,displayID=144475,source="journal-identifiers"}
+GambleBossPortraitData["The Drowned City"]["Var'Taka"]={npcID=258924,displayID=144487,source="journal-identifiers"}
+GambleBossPortraitData["The Drowned City"]["Captain Dreadrise"]={npcID=260042,displayID=142144,source="journal-identifiers"}
+GambleBossPortraitData["The Drowned City"]["Gill"]={npcID=264177,displayID=144023,source="journal-identifiers"}
+GambleBossPortraitData["The Drowned City"]["Umbra"]={npcID=264172,displayID=144022,source="journal-identifiers"}
+GambleBossPortraitData["The Drowned City"]["\"Pyromancer\" Braxton"]={npcID=260468,displayID=142457,source="journal-identifiers"}
+GambleBossPortraitData["The Drowned City"]["Min'loth the Serpent"]={npcID=260274,displayID=142322,source="journal-identifiers"}
+GambleBossPortraitData["Alcaz Prison"] = GambleBossPortraitData["Alcaz Prison"] or {}
+GambleBossPortraitData["Alcaz Prison"]["Overseer Wrex"]={npcID=255391,displayID=7914,source="journal-identifiers"}
+GambleBossPortraitData["Alcaz Prison"]["The Questioner"]={npcID=256236,displayID=140092,source="journal-identifiers"}
+GambleBossPortraitData["Alcaz Prison"]["Tidemistress Ca'zass"]={npcID=255997,displayID=4973,source="journal-identifiers"}
+GambleBossPortraitData["Alcaz Prison"]["Katerina the Cleaner"]={npcID=257016,displayID=2317,source="journal-identifiers"}
+GambleBossPortraitData["Alcaz Prison"]["Blazeroar"]={npcID=255702,displayID=6374,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Living"] = GambleBossPortraitData["Stratholme: Living"] or {}
+GambleBossPortraitData["Stratholme: Living"]["Skul"]={npcID=10393,displayID=2606,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Living"]["Hearthsinger Forresten"]={npcID=10558,displayID=10482,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Living"]["Ezra Grimm"]={npcID=11058,displayID=10475,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Living"]["The Unforgiven"]={npcID=10516,displayID=10771,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Living"]["Timmy the Cruel"]={npcID=10808,displayID=571,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Living"]["Malor the Zealous"]={npcID=11032,displayID=10458,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Living"]["Postmaster Malown"]={npcID=11143,displayID=10669,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Living"]["Crimson Hammersmith"]={npcID=11120,displayID=10637,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Living"]["Cannon Master Willey"]={npcID=10997,displayID=10674,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Living"]["Archivist Galford"]={npcID=10811,displayID=10544,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Living"]["Balnazzar"]={npcID=10813,displayID=10691,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Living"]["Jarien and Sothos"]={npcID=16101,displayID=16018,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Undead"] = GambleBossPortraitData["Stratholme: Undead"] or {}
+GambleBossPortraitData["Stratholme: Undead"]["Stonespine"]={npcID=10809,displayID=7856,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Undead"]["Nerub'enkan"]={npcID=10437,displayID=9793,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Undead"]["Baroness Anastari"]={npcID=10436,displayID=10698,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Undead"]["Black Guard Swordsmith"]={npcID=11121,displayID=775,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Undead"]["Maleki the Pallid"]={npcID=10438,displayID=10546,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Undead"]["Magistrate Barthilas"]={npcID=10435,displayID=10433,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Undead"]["Ramstein the Gorger"]={npcID=10439,displayID=12818,source="journal-identifiers"}
+GambleBossPortraitData["Stratholme: Undead"]["Baron Rivendare"]={npcID=10440,displayID=10729,source="journal-identifiers"}
