@@ -381,3 +381,7 @@ Reproduce using `tools/audit-gamble-exclusive-loot.py`.
 | Zul'Gurub | Muddy Churning Waters | 0 | 1 |
 | Zul'Gurub | Renataki | 3 | 0 |
 | Zul'Gurub | Wushoolay | 3 | 0 |
+
+## Journal reference takes priority (0.19.35)
+
+For uniquely matched dungeon bosses, `Gamble_JournalLoot.lua` now replaces the statistical list. Its exact item IDs take priority over the older rules above. See `JOURNAL_LOOT_IMPORT.md` for source hashes, exclusions and the full unmatched list. The earlier totals describe only the older fallback dataset.

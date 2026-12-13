@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.34"
+local ADDON_VERSION = "0.19.35"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -616,7 +616,9 @@ end
 local function LoadBossLoot(boss)
     wipe(state.lootItems)
     if not boss then return end
-    if boss.encounterID and EJ_GetLootInfoByIndex then
+    local instance=state.active and state.active.instanceName or BettingCreationInstanceName()
+    local journal=GambleJournalLoot and GambleJournalLoot:Get(ResolveInstanceDataName(instance or ""),boss)
+    if not journal and boss.encounterID and EJ_GetLootInfoByIndex then
       if EJ_SelectEncounter then pcall(EJ_SelectEncounter, boss.encounterID) end
       for index = 1, 300 do
         local ok, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12 = pcall(EJ_GetLootInfoByIndex, index, boss.encounterID)
@@ -644,7 +646,7 @@ local function LoadBossLoot(boss)
       end
     end
     if #state.lootItems == 0 then
-        local items=boss.loot or {}
+        local items=journal and journal.items or boss.loot or {}
         for _, fallbackItem in ipairs(items) do
             if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, fallbackItem.id) end
             local cachedName, cachedLink, _, _, _, _, _, _, _, cachedIcon = SafeGetItemInfo(fallbackItem.id)
@@ -2267,7 +2269,7 @@ function Gamble:RefreshItemBossPicker()
     local verified,unverified=0,0
     local items=a and a.lootItems and #a.lootItems>0 and a.lootItems or state.lootItems
     for _,item in ipairs(items or {}) do
-        if item.evidence=="forever-observed" or item.evidence=="wow-journal" then verified=verified+1 else unverified=unverified+1 end
+        if item.evidence=="forever-observed" or item.evidence=="wow-journal" or item.evidence=="journal-reference" then verified=verified+1 else unverified=unverified+1 end
     end
     self.itemLootFrame.evidence:SetText((verified+unverified)==0 and "No boss-specific drops verified; world/shared loot is hidden." or ("Boss-specific loot · "..verified.." recorded / journal · "..unverified.." unverified"))
     self.itemLootFrame:SetShown(state.selectedBoss~=nil)
@@ -2339,7 +2341,7 @@ function Gamble:LayoutLootRow(row,item,locked)
     end
     row.itemIcon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark"); row.itemIcon:Show()
     row.text:ClearAllPoints(); row.text:SetPoint("LEFT",43,0); row.text:SetPoint("RIGHT",-105,0)
-    local uncertain=item.evidence~="forever-observed" and item.evidence~="wow-journal"
+    local uncertain=item.evidence~="forever-observed" and item.evidence~="wow-journal" and item.evidence~="journal-reference"
     row.text:SetText((item.link or item.name)..(uncertain and " |cffaaaaaa[Unverified]|r" or "")..(locked and " |cffff5555[ASSIGNED]|r" or "")); row.text:SetTextColor(1,1,1)
 end
 function Gamble:RefreshRoster()
@@ -2428,6 +2430,8 @@ function Gamble:RefreshRoster()
                 if not ok then pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. item.id) end
                 if item.evidence=="forever-observed" then
                     GameTooltip:AddLine("Recorded drop in WoW Forever (NPC "..tostring(item.sourceNPC or "?")..").",.3,1,.3,true)
+                elseif item.evidence=="journal-reference" then
+                    GameTooltip:AddLine("Dedicated loot imported from Dungeon Journal 3.0.8 (offline).",.3,1,.3,true)
                 elseif item.evidence~="wow-journal" then
                     GameTooltip:AddLine("Legacy drop: not verified for the current Forever loot table.",1,.65,.15,true)
                 end

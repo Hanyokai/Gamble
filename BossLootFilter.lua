@@ -412,6 +412,17 @@ GambleBossLootFilter = { entries = {
     },
 } }
 function GambleBossLootFilter:Filter(items,instance,boss)
+    local journal=GambleJournalLoot and GambleJournalLoot:Get(instance,boss)
+    if journal then
+        local allowed,result,seen={},{},{}
+        for _,item in ipairs(journal.items) do allowed[item.id]=true end
+        for _,item in ipairs(items or {}) do
+            if allowed[item.id] and not seen[item.id] then
+                result[#result+1]=item; seen[item.id]=true
+            end
+        end
+        return result
+    end
     local list=self.entries[instance or ""]
     local record=list and boss and list[boss.name]
     local result,seen={},{}

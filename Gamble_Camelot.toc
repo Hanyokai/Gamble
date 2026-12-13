@@ -3,7 +3,7 @@
 ## IconTexture: Interface\Icons\achievement_guildperk_ladyluck
 ## Notes: Group betting games, boss predictions and manual gold settlements.
 ## Author: HanYokai
-## Version: 0.19.34
+## Version: 0.19.35
 ## SavedVariables: GambleDB, GambleDONDB, GambleBankSecurityDB, GambleRPSDB
 ## AllowLoadGameType: camelot
 
@@ -12,6 +12,7 @@ UIStyle.lua
 Gamble_ClassicData.lua
 Gamble_Data.lua
 Gamble_ForeverLoot.lua
+Gamble_JournalLoot.lua
 Gamble_EndBosses.lua
 EncounterTracker.lua
 BankSecurity.lua
