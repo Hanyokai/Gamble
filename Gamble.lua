@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.30"
+local ADDON_VERSION = "0.19.31"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2311,6 +2311,22 @@ function Gamble:RefreshTypeDropdown()
     end
 end
 
+function Gamble:LayoutLootRow(row,item,locked)
+    if not row.itemIcon then
+        row.itemIcon=row:CreateTexture(nil,"ARTWORK")
+        row.itemIcon:SetSize(28,28); row.itemIcon:SetPoint("LEFT",7,0)
+        row.itemIcon:SetTexCoord(.07,.93,.07,.93)
+    end
+    local icon=item.icon
+    local getter=C_Item and C_Item.GetItemIconByID or GetItemIcon
+    if not icon and getter then
+        local ok,value=pcall(getter,item.id)
+        if ok and (type(value)=="number" or type(value)=="string") then icon=value end
+    end
+    row.itemIcon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark"); row.itemIcon:Show()
+    row.text:ClearAllPoints(); row.text:SetPoint("LEFT",43,0); row.text:SetPoint("RIGHT",-105,0)
+    row.text:SetText((item.link or item.name)..(locked and " |cffff5555[ASSIGNED]|r" or "")); row.text:SetTextColor(1,1,1)
+end
 function Gamble:RefreshRoster()
     BuildRoster()
     for _,wager in pairs(state.wagers) do GambleDamageBets:UpdateRoster(wager,state.roster) end
@@ -2355,7 +2371,10 @@ function Gamble:RefreshRoster()
             b:SetHighlightTexture("Interface/QuestFrame/UI-QuestTitleHighlight")
             self.rosterButtons[shown] = b
         end
-        b:SetPoint("TOPLEFT", 0, -(shown - 1) * 34); b:Show(); b.member = member; b.gambleRankPlace=nil
+        local rowStep=itemMode and 42 or 34
+        b:ClearAllPoints(); b:SetPoint("TOPLEFT", 0, -(shown - 1) * rowStep); b:SetHeight(itemMode and 38 or 30)
+        b:Show(); b.member = member; b.gambleRankPlace=nil
+        if b.itemIcon then b.itemIcon:Hide() end
         b.text:ClearAllPoints(); b.meta:ClearAllPoints()
         b.text:SetPoint("LEFT", 15, 6); b.text:SetPoint("RIGHT", -105, 6)
         b.meta:SetPoint("LEFT", 15, -8); b.meta:SetPoint("RIGHT", -105, -8); b.meta:SetJustifyH("LEFT")
@@ -2374,7 +2393,7 @@ function Gamble:RefreshRoster()
             local key = "ITEM:" .. member.id; local locked = false
             local selected = state.selectedGUID == key
             if state.active then for _, bet in pairs(state.active.bets) do if bet.targetItemID == member.id and not SamePlayer(bet.bettor, PlayerName()) then locked = true end end end
-            b.text:SetText((member.icon and ("|T" .. member.icon .. ":18:18:0:0|t ") or "") .. (member.link or member.name) .. (locked and " |cffff5555[ASSIGNED]|r" or "")); b.text:SetTextColor(1, 1, 1)
+            self:LayoutLootRow(b,member,locked)
             b.meta:SetText("")
             b.classBar:Hide(); b.selection:SetShown(selected)
             b:SetBackdropColor(selected and .24 or .035, selected and .18 or .035, selected and .035 or .035, selected and .96 or .82)
@@ -2455,7 +2474,7 @@ function Gamble:RefreshRoster()
         end)
         end
     end
-    self.rosterContent:SetHeight(max(1, shown * 34))
+    self.rosterContent:SetHeight(max(1, shown * (itemMode and 42 or 34)))
 end
 
 function Gamble:HasInstanceProgress(name)
