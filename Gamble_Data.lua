@@ -2,6 +2,17 @@
 -- Neue Bosse und Drops nur hier ergänzen; die Spiellogik bleibt in Gamble.lua.
 GambleData = GambleData or {}
 GambleData.updated = "2026-09-26 / Forever beta 1.60.1.70009"
+-- Client creature IDs for legacy boss entries that predate NPC metadata.
+-- Only identifiers: portrait artwork is requested from WoW itself.
+GambleData.bossNPCIDs = {
+    ["Antu'sul"]=8127, ["Theka the Martyr"]=7272,
+    ["Sandarr Dunereaver"]=10080, ["Witch Doctor Zum'rah"]=7271,
+    ["Nekrum Gutchewer"]=7796, ["Shadowpriest Sezz'ziz"]=7275,
+    ["Dustwraith"]=10081, ["Sandfury Executioner"]=7274,
+    ["Sergeant Bly"]=7604, ["Hydromancer Velratha"]=7795,
+    ["Gahz'rilla"]=7273, ["Chief Ukorz Sandscalp"]=7267,
+    ["Zerillis"]=10082, ["Ruuzlu"]=7797,
+}
 GambleData.instanceAliases = {
     ["Stormwind Stockade"] = "The Stockade",
     ["Stormwind Stockades"] = "The Stockade",

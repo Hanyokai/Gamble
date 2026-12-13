@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.28"
+local ADDON_VERSION = "0.19.29"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2286,7 +2286,10 @@ function Gamble:RefreshItemBossPicker()
         b.boss=boss; b:ClearAllPoints(); b:SetPoint("TOPLEFT",((index-1)%6)*72,-floor((index-1)/6)*72); b.name:SetText(boss.name)
         if b.portraitBoss~=boss then
             b.face:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
-            if GambleBossPortraits then GambleBossPortraits:Set(b.face,boss) end
+            if GambleBossPortraits then
+                GambleBossPortraits:Set(b.face,{name=boss.name,encounterID=boss.encounterID,
+                    npcID=boss.npcID or (GambleData.bossNPCIDs or {})[boss.name]})
+            end
             b.portraitBoss=boss
         end
         local selected=state.selectedBoss and state.selectedBoss.name==boss.name

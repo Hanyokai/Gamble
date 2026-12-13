@@ -8,7 +8,12 @@ local function number(value)
 end
 function P:Paint(texture,id)
     if not number(id) or not SetPortraitTextureFromCreatureDisplayID then return false end
-    return pcall(SetPortraitTextureFromCreatureDisplayID,texture,id)
+    texture:SetTexture(nil)
+    local ok=pcall(SetPortraitTextureFromCreatureDisplayID,texture,id)
+    local image=texture.GetTexture and texture:GetTexture()
+    if ok and image and image~=0 and image~="" then return true end
+    texture:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+    return false
 end
 function P:Next()
     if self.busy or #self.queue==0 then return end
@@ -16,11 +21,16 @@ function P:Next()
     self.busy=true
     if not self.model then
         self.model=CreateFrame("PlayerModel",nil,UIParent)
-        self.model:SetSize(1,1); self.model:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",-10,-10); self.model:SetAlpha(0)
+        -- Off-screen models may never be loaded by the client renderer.
+        self.model:SetSize(1,1); self.model:SetPoint("CENTER",UIParent,"CENTER",0,0); self.model:SetAlpha(0)
     end
     local model=self.model
     model:Show()
     if model.ClearModel then pcall(model.ClearModel,model) end
+    local readPrevious,previous=pcall(model.GetDisplayInfo,model)
+    previous=readPrevious and number(previous)
+    local loaded=false
+    if model.SetScript then model:SetScript("OnModelLoaded",function() loaded=true end) end
     local ok=pcall(model.SetCreature,model,job.npcID)
     local function finish(id)
         if id then
@@ -30,7 +40,9 @@ function P:Next()
         for _,entry in ipairs(job.targets) do
             if entry.texture.gamblePortraitRequest==entry.serial and id then P:Paint(entry.texture,id) end
         end
-        P.pending[job.npcID]=nil; P.busy=false; model:Hide()
+        P.pending[job.npcID]=nil; P.busy=false
+        if model.SetScript then model:SetScript("OnModelLoaded",nil) end
+        model:Hide()
         if C_Timer and C_Timer.After then C_Timer.After(0,function() P:Next() end) end
     end
     local tries=0
@@ -38,7 +50,7 @@ function P:Next()
         tries=tries+1
         local read,id=pcall(model.GetDisplayInfo,model)
         id=read and number(id)
-        if id then finish(id)
+        if id and (loaded or id~=previous) then finish(id)
         elseif not ok or tries>=30 or not C_Timer or not C_Timer.After then finish(nil)
         else C_Timer.After(.1,poll) end
     end
