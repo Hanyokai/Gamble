@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.71"
+local ADDON_VERSION = "0.19.72"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1818,6 +1818,12 @@ function Gamble:CreateUI()
         Gamble:Refresh()
     end)
     nextBoss:Hide(); self.nextBossButton = nextBoss
+    local navigationBackground=CreateFrame("Frame",nil,f,"BackdropTemplate")
+    navigationBackground:SetFrameLevel(f:GetFrameLevel())
+    navigationBackground:SetPoint("TOPLEFT",18,-187);navigationBackground:SetPoint("TOPRIGHT",-18,-187);navigationBackground:SetHeight(28)
+    navigationBackground:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12,insets={left=3,right=3,top=3,bottom=3}})
+    navigationBackground:SetBackdropColor(.09,.055,.022,1);navigationBackground:SetBackdropBorderColor(.3,.23,.13,1)
+    navigationBackground:Hide();self.seriesNavigationBackground=navigationBackground
 
     local scroll = CreateFrame("ScrollFrame", nil, f)
     scroll:SetPoint("TOPLEFT", 16, -216); scroll:SetSize(475, 149); self.rosterScroll = scroll
@@ -3147,6 +3153,8 @@ function Gamble:Refresh()
     GambleDamageBets.main=self
     if not self.frame then return end
     if self.seriesSelectedFace then self.seriesSelectedFace:Hide() end
+    if self.seriesSelectedPortrait then self.seriesSelectedPortrait:Hide() end
+    if self.seriesNavigationBackground then self.seriesNavigationBackground:Hide() end
     if self.status then
         self.status:ClearAllPoints();self.status:SetPoint("TOPLEFT",18,-171);self.status:SetPoint("TOPRIGHT",-18,-171)
     end
@@ -3243,6 +3251,7 @@ function Gamble:Refresh()
     local seriesBosses = a and IsBossSeries(a.mode) and a.bosses or state.bosses
     self:RefreshSeriesSummary(seriesEditing or (a and a.mode=="BOSS_DAMAGE_SERIES" and a.result and not a.result.cancelled), seriesBosses)
     self.previousBossButton:SetShown(seriesEditing); self.nextBossButton:SetShown(seriesEditing)
+    if self.seriesNavigationBackground then self.seriesNavigationBackground:SetShown(seriesEditing) end
     if seriesEditing then
         if state.seriesStep > 1 then self.previousBossButton:Enable() else self.previousBossButton:Disable() end
         if state.seriesStep < #seriesBosses then self.nextBossButton:Enable() else self.nextBossButton:Disable() end
@@ -3358,16 +3367,26 @@ function Gamble:Refresh()
             local boss=a.bosses[state.seriesStep]
             if boss then
                 if not self.seriesSelectedFace then
-                    local face=self.frame:CreateTexture(nil,"ARTWORK")
-                    face:SetSize(30,30);face:SetPoint("TOPLEFT",18,-163)
+                    local portrait=CreateFrame("Frame",nil,self.frame)
+                    portrait:SetSize(60,60);portrait:SetPoint("TOPLEFT",18,-125)
+                    self.seriesSelectedPortrait=portrait
+                    local face=portrait:CreateTexture(nil,"ARTWORK")
+                    face:SetSize(60,60);face:SetPoint("CENTER")
                     if self.frame.CreateMaskTexture then
                         local mask=self.frame:CreateMaskTexture();mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask");mask:SetAllPoints(face);face:AddMaskTexture(mask)
                     end
                     self.seriesSelectedFace=face
                 end
                 if GambleBossPortraits then GambleBossPortraits:Set(self.seriesSelectedFace,{name=boss.name,npcID=boss.npcID,instanceName=a.instanceName}) end
+                if self.seriesSelectedPortrait then
+                    self.seriesSelectedPortrait:Show()
+                    if GambleBossPortraits and GambleBossPortraits.DecorateRare then
+                        GambleBossPortraits:DecorateRare(self.seriesSelectedPortrait,self.seriesSelectedFace,GambleData.IsRareBoss(boss))
+                        self.seriesSelectedPortrait.rareDragon:SetSize(84,84)
+                    end
+                end
                 self.seriesSelectedFace:Show()
-                self.status:ClearAllPoints();self.status:SetPoint("TOPLEFT",56,-163);self.status:SetPoint("TOPRIGHT",-18,-163);self.status:SetJustifyH("LEFT")
+                self.status:ClearAllPoints();self.status:SetPoint("TOPLEFT",92,-143);self.status:SetPoint("TOPRIGHT",-18,-143);self.status:SetJustifyH("LEFT")
                 self.status:SetText(boss.name.."\nChoose the player rankings for this boss.")
             end
         end
