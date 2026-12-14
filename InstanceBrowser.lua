@@ -12,6 +12,7 @@ function B:Hide(main)
     if main.instanceSelection then main.instanceSelection:Hide() end
 end
 function B:Render(main,kind,selected,open,progress)
+    kind=kind or 'DUNGEON'
     if not main.instanceBrowser then
         local f=CreateFrame('Frame',nil,main.frame)
         f:SetAllPoints(main.frame)
@@ -109,7 +110,7 @@ function B:Render(main,kind,selected,open,progress)
             c:SetScript('OnLeave',function() GameTooltip:Hide() end)
             f.cards[i]=c
         end
-        c.entry=entry;c:ClearAllPoints();c:SetPoint('TOPLEFT',sideInset+((i-1)%2)*229,-math.floor((i-1)/2)*114)
+        c.entry=entry;c:ClearAllPoints();c:SetPoint('TOPLEFT',sideInset+((i-1)%2)*229,-10-math.floor((i-1)/2)*114)
         c.title:SetText(entry.name);c.level:SetText('LV '..entry.minLevel..'–'..entry.maxLevel)
         c.art:SetTexture('Interface\\FrameGeneral\\UI-Background-Rock');c.art:SetVertexColor(.65,.55,.4)
         if entry.customArt then
@@ -124,6 +125,6 @@ function B:Render(main,kind,selected,open,progress)
         c:SetBackdropBorderColor(entry.name==selected and 1 or .5,entry.name==selected and .82 or .4,.12,1)
         c:Show()
     end
-    f.content:SetHeight(math.max(1,math.ceil(#entries/2)*114))
+    f.content:SetHeight(math.max(1,10+math.ceil(#entries/2)*114))
     return true
 end
