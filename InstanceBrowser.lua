@@ -3,7 +3,11 @@ GambleInstanceBrowser = {}
 local CreateFrame=GambleUIStyle and GambleUIStyle.CreateFrame or CreateFrame
 local B=GambleInstanceBrowser
 local function Button(parent,width,label,click)
-    local b=CreateFrame('Button',nil,parent,'UIPanelButtonTemplate')
+    local b=CreateFrame('Button',nil,parent,'BackdropTemplate')
+    b:SetBackdrop({bgFile='Interface\\Buttons\\WHITE8X8',edgeFile='Interface\\Tooltips\\UI-Tooltip-Border',edgeSize=12,insets={left=3,right=3,top=3,bottom=3}})
+    b:SetBackdropColor(.09,.055,.022,1);b:SetBackdropBorderColor(.3,.23,.13,1)
+    b:SetNormalFontObject('GameFontHighlight');b:SetDisabledFontObject('GameFontDisable')
+    b:SetHighlightTexture('Interface\\QuestFrame\\UI-QuestTitleHighlight','ADD')
     b:SetSize(width,26);b:SetText(label);b:SetScript('OnClick',click)
     return b
 end

@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.58"
+local ADDON_VERSION = "0.19.59"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1671,7 +1671,7 @@ function Gamble:CreateUI()
     local f = CreateFrame("Frame", "GambleMainFrame", UIParent, "BasicFrameTemplateWithInset")
     f:SetSize(520, 600); f:SetPoint("CENTER"); f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
     f:SetClampedToScreen(true);f:SetClampRectInsets(-44,0,0,0)
-    f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing); f:Hide()
+    f:Hide()
     f.TitleText:SetText("Gypsy Gamble - Betting Office")
     self.frame = f
     -- Keep the title draggable above every creation/detail overlay.
@@ -1711,11 +1711,20 @@ function Gamble:CreateUI()
     newTab:SetSize(44,52);newTab:SetPoint("TOPRIGHT",f,"TOPLEFT",-8,-80)
     local newIcon=newTab.Icon or newTab:CreateTexture(nil,"ARTWORK");newIcon:SetSize(27,27);newIcon:SetPoint("CENTER",-2,3)
     newIcon:SetTexture("Interface\\Buttons\\UI-GroupLoot-Dice-Up");newIcon:SetVertexColor(1,.82,.15)
-    local plus=newTab:CreateFontString(nil,"OVERLAY","GameFontNormalLarge");plus:SetPoint("BOTTOMRIGHT",-5,5);plus:SetText("+");plus:SetTextColor(1,.82,.1)
     newTab:SetScript("OnClick", function() Gamble:SelectBettingTab("NEW") end)
     newTab:SetScript("OnEnter",function(button) GameTooltip:SetOwner(button,"ANCHOR_LEFT");GameTooltip:SetText("New Bet",1,.82,0);GameTooltip:AddLine("Open the bet creation page.",1,1,1);GameTooltip:Show() end)
     newTab:SetScript("OnLeave",function() GameTooltip:Hide() end)
     if GambleUIStyle then GambleUIStyle:LeftSideTab(newTab);GambleUIStyle:LeftSideTab(settingsButton) end
+    local function SideIcon(button,texture,atlas)
+        if button.Icon then button.Icon:Hide() end
+        local layer=CreateFrame("Frame",nil,button)
+        layer:SetAllPoints(button);layer:SetFrameLevel(button:GetFrameLevel()+5)
+        local icon=layer:CreateTexture(nil,"OVERLAY")
+        icon:SetSize(27,27);icon:SetPoint("CENTER",0,0)
+        if atlas then icon:SetAtlas(texture,false) else icon:SetTexture(texture) end
+    end
+    SideIcon(newTab,"Interface\\Buttons\\UI-GroupLoot-Dice-Up")
+    SideIcon(settingsButton,"mechagon-projects",true)
     local runningTab = MakeBettingTab("Active Bets")
     runningTab:SetHeight(20);runningTab:SetPoint("TOPLEFT",18,-66);runningTab:SetPoint("TOPRIGHT",-18,-66)
     local heading=runningTab:GetFontString();heading:ClearAllPoints();heading:SetPoint("LEFT",8,0);heading:SetPoint("RIGHT",-30,0);heading:SetJustifyH("LEFT")
@@ -2005,6 +2014,7 @@ function Gamble:CreateUI()
         GambleDB.settings.autoWagerPopup = button:GetChecked() and true or false
     end)
     settings:SetScript("OnShow", function()
+        settings:ClearAllPoints();settings:SetPoint("BOTTOMLEFT",f,"TOPLEFT",0,6)
         GambleDB.settings = GambleDB.settings or {}
         autoPopup:SetChecked(GambleDB.settings.autoWagerPopup ~= false)
     end)

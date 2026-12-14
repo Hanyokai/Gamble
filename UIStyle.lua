@@ -100,8 +100,8 @@ function Style:Window(frame)
     clearBackground(frame);clearBackground(frame.Inset)
     if not frame.gambleBlackBackground then
         frame.gambleBlackBackground=frame:CreateTexture(nil,"BACKGROUND",nil,-7)
-        frame.gambleBlackBackground:SetPoint("TOPLEFT",4,-4)
-        frame.gambleBlackBackground:SetPoint("BOTTOMRIGHT",-4,4)
+        frame.gambleBlackBackground:SetPoint("TOPLEFT",1,-1)
+        frame.gambleBlackBackground:SetPoint("BOTTOMRIGHT",-1,1)
     end
     frame.gambleBlackBackground:SetColorTexture(0,0,0,1)
 end
