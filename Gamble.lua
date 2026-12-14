@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.42"
+local ADDON_VERSION = "0.19.43"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1795,6 +1795,9 @@ function Gamble:CreateUI()
     local content = CreateFrame("Frame", nil, scroll); content:SetSize(450, 1); scroll:SetScrollChild(content)
     self.rosterContent, self.rosterButtons = content, {}
 
+    local stakeBackground=f:CreateTexture(nil,"BACKGROUND",nil,-6)
+    stakeBackground:SetPoint("TOPLEFT",18,-370);stakeBackground:SetPoint("TOPRIGHT",-18,-370);stakeBackground:SetHeight(44)
+    stakeBackground:SetColorTexture(.09,.055,.022,1);stakeBackground:Hide();self.stakeBackground=stakeBackground
     self.goldBox = MakeMoneyBox(f, "Interface\\MoneyFrame\\UI-GoldIcon", 22)
     self.silverBox = MakeMoneyBox(f, "Interface\\MoneyFrame\\UI-SilverIcon", 112)
     self.copperBox = MakeMoneyBox(f, "Interface\\MoneyFrame\\UI-CopperIcon", 202)
@@ -2881,6 +2884,7 @@ function Gamble:ShowWagerDetails(wager)
 end
 
 function Gamble:SetFormAreaVisible(visible)
+    if self.stakeBackground then self.stakeBackground:SetShown(visible and true or false) end
     for _, widget in ipairs({ self.typeDropdown, self.status, self.rosterHint, self.rosterScroll, self.goldBox, self.silverBox, self.copperBox, self.actionButton, self.resultsLine, self.betsTitle, self.detailsButton, self.payButton }) do
         if widget and (widget ~= self.payButton or not (InCombatLockdown and InCombatLockdown())) then widget:SetShown(visible and true or false) end
     end
@@ -3094,6 +3098,7 @@ function Gamble:Refresh()
     self.silverBox:SetShown(configured and true or false)
     self.copperBox:SetShown(configured and true or false)
     self.actionButton:SetShown(configured and true or false)
+    if self.stakeBackground then self.stakeBackground:SetShown(configured and true or false) end
     local canFinishSeries = a and IsBossSeries(a.mode) and a.locked and not a.result and SamePlayer(a.host, PlayerName())
     self.cancelButton:SetShown(a and SamePlayer(a.host, PlayerName()) and not a.result and (not a.locked or canFinishSeries))
     self.cancelButton:Enable(); self.cancelButton:SetText(a and a.cancelVote and "Withdraw cancellation request" or "Cancel Bet")
