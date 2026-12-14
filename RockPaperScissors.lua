@@ -23,6 +23,7 @@ local function groupMember(name)
     return false
 end
 local function save()
+    if GambleRating then GambleRating:ObserveGame(game,"ROCK_PAPER_SCISSORS") end
     GambleRPSDB=GambleRPSDB or {}; GambleRPSDB.characters=GambleRPSDB.characters or {}; GambleRPSDB.characters[me()]=game
 end
 local function refresh()

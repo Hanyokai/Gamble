@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.77"
+local ADDON_VERSION = "0.19.78"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -132,6 +132,7 @@ local function SessionBelongsToCurrentCharacter(saved)
 end
 
 local function SaveSession()
+    if Gamble.RecordRating then Gamble:RecordRating() end
     GambleDB = GambleDB or {}
     GambleDB.version = VERSION
     GambleDB.sessionsByCharacter = GambleDB.sessionsByCharacter or {}
@@ -1697,7 +1698,7 @@ function Gamble:CreateUI()
     settingsButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
     self.settingsButton = settingsButton
 
-    settingsButton:SetPoint("TOPRIGHT",f,"TOPLEFT",-8,-134)
+    settingsButton:SetPoint("TOPRIGHT",f,"TOPLEFT",-8,-188)
 
     local function MakeBettingTab(text)
         local tab = CreateFrame("Button", nil, f, "BackdropTemplate")
@@ -1736,6 +1737,19 @@ function Gamble:CreateUI()
     end
     SideIcon(newTab,"Interface\\Buttons\\UI-GroupLoot-Dice-Up")
     SideIcon(settingsButton,"mechagon-projects",true)
+    local ratingButton=CreateFrame("Button",nil,f,"LargeSideTabButtonTemplate")
+    ratingButton:SetSize(44,52);ratingButton:SetPoint("TOPRIGHT",f,"TOPLEFT",-8,-134)
+    if ratingButton.SetFillToInterior then ratingButton:SetFillToInterior(true) end
+    if GambleUIStyle then GambleUIStyle:LeftSideTab(ratingButton) end
+    SideIcon(ratingButton,"Interface\\Icons\\Achievement_General")
+    BindSideClick(ratingButton,function()
+        Gamble:CloseBankPanel()
+        if Gamble.settingsFrame then Gamble.settingsFrame:Hide() end
+        if GambleRating then Gamble:RecordRating();GambleRating:Toggle(Gamble) end
+    end)
+    ratingButton:SetScript("OnEnter",function(button) GameTooltip:SetOwner(button,"ANCHOR_LEFT");GameTooltip:SetText("Rating");GameTooltip:Show() end)
+    ratingButton:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    self.ratingButton=ratingButton
     local runningTab = MakeBettingTab("Active Bets")
     runningTab:SetHeight(20);runningTab:SetPoint("TOPLEFT",18,-66);runningTab:SetPoint("TOPRIGHT",-18,-66)
     local heading=runningTab:GetFontString();heading:ClearAllPoints();heading:SetPoint("LEFT",8,0);heading:SetPoint("RIGHT",-30,0);heading:SetJustifyH("LEFT")
@@ -1752,6 +1766,7 @@ function Gamble:CreateUI()
         end)
     end
     SideHover(newTab);SideHover(settingsButton)
+    SideHover(ratingButton)
 
     local activeBanner = CreateFrame("Button", nil, f, "BackdropTemplate")
     activeBanner:SetPoint("TOPLEFT", 18, -100); activeBanner:SetPoint("TOPRIGHT", -18, -100); activeBanner:SetHeight(62)
@@ -2050,7 +2065,7 @@ function Gamble:CreateUI()
     end)
     settings:HookScript("OnHide",function() Gamble:RefreshSideSelection() end)
     settings:Hide(); self.settingsFrame = settings
-    BindSideClick(settingsButton,function() if settings:IsShown() then settings:Hide() else settings:Show(); settings:Raise() end end)
+    BindSideClick(settingsButton,function() if GambleRating and GambleRating.frame then GambleRating.frame:Hide() end;if settings:IsShown() then settings:Hide() else settings:Show(); settings:Raise() end end)
 
     local invite = CreateFrame("Frame", "GambleWagerInviteFrame", UIParent, "BasicFrameTemplateWithInset")
     invite:SetSize(430, 225); invite:SetPoint("CENTER", UIParent, "CENTER", 0, 120); invite:SetFrameStrata("DIALOG")
@@ -2117,6 +2132,20 @@ local function WinnerEntries(a)
     end
     table.sort(entries, function(left, right) return left.name < right.name end)
     return entries
+end
+
+function Gamble:RecordRating()
+    if not GambleRating then return end
+    for _,wager in ipairs(state.wagers or {}) do
+        local payouts={}
+        if wager.result then
+            if wager.result.encounterBet then payouts=wager.encounterPayouts or {}
+            else for _,entry in ipairs(WinnerEntries(wager)) do payouts[entry.name]=entry.amount end end
+        end
+        local result=wager.result
+        GambleRating:Observe(wager.id,wager.mode,wager.host,wager.bets,result~=nil,result and (result.void or result.cancelled or result.noWinningBet or result.ambiguous),payouts,wager.testBot or wager.testMode)
+    end
+    if GambleRating.frame and GambleRating.frame:IsShown() then GambleRating:Refresh() end
 end
 
 local function WinnerWager()
@@ -2998,6 +3027,7 @@ function Gamble:OpenHome()
 end
 
 function Gamble:SelectBettingTab(tab)
+    if GambleRating and GambleRating.frame then GambleRating.frame:Hide() end
     self:CloseBankPanel()
     self.uiTab = tab == "RUNNING" and "RUNNING" or "NEW"
     self.detailWagerID = nil
@@ -3042,12 +3072,14 @@ end
 
 function Gamble:RefreshSideSelection()
     local settingsOpen=self.settingsFrame and self.settingsFrame:IsShown()
+    local ratingOpen=GambleRating and GambleRating.frame and GambleRating.frame:IsShown()
     if self.newBetTab and self.newBetTab.SetChecked then
-        self.newBetTab:SetChecked(self.newBetTab.gambleSideHovered or (self.uiTab=="NEW" and not settingsOpen) or false)
+        self.newBetTab:SetChecked(self.newBetTab.gambleSideHovered or (self.uiTab=="NEW" and not settingsOpen and not ratingOpen) or false)
     end
     if self.settingsButton and self.settingsButton.SetChecked then
         self.settingsButton:SetChecked(self.settingsButton.gambleSideHovered or settingsOpen or false)
     end
+    if self.ratingButton and self.ratingButton.SetChecked then self.ratingButton:SetChecked(self.ratingButton.gambleSideHovered or ratingOpen or false) end
 end
 
 function Gamble:RefreshRunningCards(wagers)
@@ -3156,6 +3188,7 @@ function Gamble:RefreshBettingNavigation()
 end
 
 function Gamble:Refresh()
+    self:RecordRating()
     if GambleInstanceBrowser then GambleInstanceBrowser:Hide(self) end
     if self.itemBossStrip then self.itemBossStrip:Hide() end
     if self.itemLootFrame then self.itemLootFrame:Hide() end

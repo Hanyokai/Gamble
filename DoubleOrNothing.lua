@@ -238,6 +238,7 @@ local function ActiveCount()
 end
 
 local function Save()
+    if GambleRating then GambleRating:ObserveGame(session,"DOUBLE_OR_NOTHING") end
     GambleDONDB = GambleDONDB or {}
     GambleDONDB.version = PROTOCOL
     GambleDONDB.sessionsByCharacter = GambleDONDB.sessionsByCharacter or {}
