@@ -117,7 +117,7 @@ function Style:BetNavigation(main,creating,hasLiveBet)
     main.runningBetsTab:SetBackdropColor(.09,.055,.022,1)
     main.runningBetsTab:SetBackdropBorderColor(.3,.23,.13,1)
     main.runningBetsTab:GetFontString():SetTextColor(.56,.56,.56)
-    if main.newBetTab.SetChecked then main.newBetTab:SetChecked(creating) end
+    if main.RefreshSideSelection then main:RefreshSideSelection() end
 end
 function Style:WatchInteractions(frame)
     if frame.gambleInteractionHooked then return end

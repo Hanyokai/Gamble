@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.60"
+local ADDON_VERSION = "0.19.61"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1743,6 +1743,15 @@ function Gamble:CreateUI()
         Gamble:SelectBettingTab("RUNNING")
     end)
     self.newBetTab, self.runningBetsTab = newTab, runningTab
+    local function SideHover(button)
+        button:HookScript("OnEnter",function()
+            button.gambleSideHovered=true;Gamble:RefreshSideSelection()
+        end)
+        button:HookScript("OnLeave",function()
+            button.gambleSideHovered=false;Gamble:RefreshSideSelection()
+        end)
+    end
+    SideHover(newTab);SideHover(settingsButton)
 
     local activeBanner = CreateFrame("Button", nil, f, "BackdropTemplate")
     activeBanner:SetPoint("TOPLEFT", 18, -100); activeBanner:SetPoint("TOPRIGHT", -18, -100); activeBanner:SetHeight(62)
@@ -2028,7 +2037,9 @@ function Gamble:CreateUI()
         settings:ClearAllPoints();settings:SetPoint("BOTTOMLEFT",f,"TOPLEFT",0,6)
         GambleDB.settings = GambleDB.settings or {}
         autoPopup:SetChecked(GambleDB.settings.autoWagerPopup ~= false)
+        Gamble:RefreshSideSelection()
     end)
+    settings:HookScript("OnHide",function() Gamble:RefreshSideSelection() end)
     settings:Hide(); self.settingsFrame = settings
     BindSideClick(settingsButton,function() if settings:IsShown() then settings:Hide() else settings:Show(); settings:Raise() end end)
 
@@ -2936,6 +2947,16 @@ function Gamble:SetFormAreaVisible(visible)
         self.bossDropdown:Hide(); self.itemHint:Hide(); self.previousBossButton:Hide(); self.nextBossButton:Hide(); self.seriesReviewButton:Hide(); self.cancelButton:Hide()
         if self.seriesPopup then self.seriesPopup:Hide() end
         if self.detailsPopup then self.detailsPopup:Hide() end
+    end
+end
+
+function Gamble:RefreshSideSelection()
+    local settingsOpen=self.settingsFrame and self.settingsFrame:IsShown()
+    if self.newBetTab and self.newBetTab.SetChecked then
+        self.newBetTab:SetChecked(self.newBetTab.gambleSideHovered or (self.uiTab=="NEW" and not settingsOpen) or false)
+    end
+    if self.settingsButton and self.settingsButton.SetChecked then
+        self.settingsButton:SetChecked(self.settingsButton.gambleSideHovered or settingsOpen or false)
     end
 end
 
