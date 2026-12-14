@@ -26,15 +26,21 @@ function B:Render(main,kind,selected,open,progress)
         if not nativeScroll then scrollTemplate='UIPanelScrollFrameTemplate' end
         f.scroll=CreateFrame('ScrollFrame',nil,f,scrollTemplate)
         f.scroll:SetPoint('TOPLEFT',18,-198);f.scroll:SetPoint('BOTTOMRIGHT',-38,64)
+        f.listBackground=f.scroll:CreateTexture(nil,'BACKGROUND')
+        f.listBackground:SetAllPoints(f.scroll)
+        f.listBackground:SetColorTexture(.04,.04,.04,1)
         f.content=CreateFrame('Frame',nil,f.scroll);f.content:SetSize(450,1);f.scroll:SetScrollChild(f.content)
         if nativeScroll then
             f.scrollBar=CreateFrame('EventFrame',nil,f,'MinimalScrollBar')
             f.scrollBar:SetPoint('TOPLEFT',f.scroll,'TOPRIGHT',8,-2)
             f.scrollBar:SetPoint('BOTTOMLEFT',f.scroll,'BOTTOMRIGHT',8,2)
             ScrollUtil.InitScrollFrameWithScrollBar(f.scroll,f.scrollBar)
-            if f.scroll.SetPanExtent then f.scroll:SetPanExtent(40) end
+            -- The native helper also installs cursor-edge auto-panning.
+            -- These lists move only on an explicit wheel or scrollbar input.
+            f.scroll:SetScript('OnUpdate',nil)
         end
         local function Wheel(_,delta)
+            if not f.scroll:IsVisible() or not f.scroll:IsMouseOver() then return end
             local range=math.max(0,f.content:GetHeight()-f.scroll:GetHeight())
             f.scroll:SetVerticalScroll(math.max(0,math.min(range,f.scroll:GetVerticalScroll()-delta*40)))
         end

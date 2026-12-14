@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.48"
+local ADDON_VERSION = "0.19.50"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1883,12 +1883,13 @@ function Gamble:CreateUI()
         bar:SetPoint("TOPLEFT",runningScroll,"TOPRIGHT",8,-2)
         bar:SetPoint("BOTTOMLEFT",runningScroll,"BOTTOMRIGHT",8,2)
         ScrollUtil.InitScrollFrameWithScrollBar(runningScroll,bar)
-        if runningScroll.SetPanExtent then runningScroll:SetPanExtent(40) end
+        runningScroll:SetScript("OnUpdate",nil)
         runningScroll:HookScript("OnShow",function() bar:Show() end)
         runningScroll:HookScript("OnHide",function() bar:Hide() end)
         self.runningScrollBar=bar
     end
     self.runningWheel=function(_,delta)
+        if not runningScroll:IsVisible() or not runningScroll:IsMouseOver() then return end
         local range=max(0,runningContent:GetHeight()-runningScroll:GetHeight())
         runningScroll:SetVerticalScroll(max(0,math.min(range,runningScroll:GetVerticalScroll()-delta*40)))
     end
