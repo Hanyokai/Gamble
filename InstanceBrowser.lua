@@ -21,9 +21,24 @@ function B:Render(main,kind,selected,open,progress)
         f.raid:SetPoint('TOPLEFT',247,-136)
         f.hint=f:CreateFontString(nil,'OVERLAY','GameFontHighlightSmall')
         f.hint:SetPoint('TOPLEFT',20,-174);f.hint:SetPoint('TOPRIGHT',-22,-174);f.hint:SetJustifyH('LEFT')
-        f.scroll=CreateFrame('ScrollFrame',nil,f,'UIPanelScrollFrameTemplate')
+        local nativeScroll=ScrollUtil and ScrollUtil.InitScrollFrameWithScrollBar
+        f.scroll=CreateFrame('ScrollFrame',nil,f,nativeScroll and nil or 'UIPanelScrollFrameTemplate')
         f.scroll:SetPoint('TOPLEFT',18,-198);f.scroll:SetPoint('BOTTOMRIGHT',-38,64)
         f.content=CreateFrame('Frame',nil,f.scroll);f.content:SetSize(450,1);f.scroll:SetScrollChild(f.content)
+        if nativeScroll then
+            f.scrollBar=CreateFrame('EventFrame',nil,f,'MinimalScrollBar')
+            f.scrollBar:SetPoint('TOPLEFT',f.scroll,'TOPRIGHT',8,-2)
+            f.scrollBar:SetPoint('BOTTOMLEFT',f.scroll,'BOTTOMRIGHT',8,2)
+            ScrollUtil.InitScrollFrameWithScrollBar(f.scroll,f.scrollBar)
+            if f.scroll.SetPanExtent then f.scroll:SetPanExtent(40) end
+        end
+        local function Wheel(_,delta)
+            local range=math.max(0,f.content:GetHeight()-f.scroll:GetHeight())
+            f.scroll:SetVerticalScroll(math.max(0,math.min(range,f.scroll:GetVerticalScroll()-delta*40)))
+        end
+        f.wheel=Wheel
+        f.scroll:EnableMouseWheel(true);f.scroll:SetScript('OnMouseWheel',Wheel)
+        f.content:EnableMouseWheel(true);f.content:SetScript('OnMouseWheel',Wheel)
         f.cards={};main.instanceBrowser=f
         local selection=CreateFrame('Frame',nil,main.frame);selection:SetAllPoints(main.frame)
         selection.change=Button(selection,325,'Choose instance',function() main:ShowCreationInstances() end)
@@ -63,6 +78,7 @@ function B:Render(main,kind,selected,open,progress)
         local c=f.cards[i]
         if not c then
             c=CreateFrame('Button',nil,f.content,'BackdropTemplate');c:SetSize(215,102)
+            c:EnableMouseWheel(true);c:SetScript('OnMouseWheel',f.wheel)
             c:SetBackdrop({bgFile='Interface\\FrameGeneral\\UI-Background-Rock',edgeFile='Interface\\Tooltips\\UI-Tooltip-Border',edgeSize=12,insets={left=3,right=3,top=3,bottom=3}})
             c.art=c:CreateTexture(nil,'BACKGROUND');c.art:SetPoint('TOPLEFT',4,-4);c.art:SetPoint('BOTTOMRIGHT',-4,4)
             c.art:SetTexCoord(.05,.95,.1,.9)
