@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.43"
+local ADDON_VERSION = "0.19.44"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1795,12 +1795,15 @@ function Gamble:CreateUI()
     local content = CreateFrame("Frame", nil, scroll); content:SetSize(450, 1); scroll:SetScrollChild(content)
     self.rosterContent, self.rosterButtons = content, {}
 
-    local stakeBackground=f:CreateTexture(nil,"BACKGROUND",nil,-6)
+    local stakeBackground=CreateFrame("Frame",nil,f,"BackdropTemplate")
+    stakeBackground:SetFrameLevel(f:GetFrameLevel())
     stakeBackground:SetPoint("TOPLEFT",18,-370);stakeBackground:SetPoint("TOPRIGHT",-18,-370);stakeBackground:SetHeight(44)
-    stakeBackground:SetColorTexture(.09,.055,.022,1);stakeBackground:Hide();self.stakeBackground=stakeBackground
-    self.goldBox = MakeMoneyBox(f, "Interface\\MoneyFrame\\UI-GoldIcon", 22)
-    self.silverBox = MakeMoneyBox(f, "Interface\\MoneyFrame\\UI-SilverIcon", 112)
-    self.copperBox = MakeMoneyBox(f, "Interface\\MoneyFrame\\UI-CopperIcon", 202)
+    stakeBackground:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12,insets={left=3,right=3,top=3,bottom=3}})
+    stakeBackground:SetBackdropColor(.09,.055,.022,1);stakeBackground:SetBackdropBorderColor(.3,.23,.13,1)
+    stakeBackground:Hide();self.stakeBackground=stakeBackground
+    self.goldBox = MakeMoneyBox(f, "Interface\\MoneyFrame\\UI-GoldIcon", 32)
+    self.silverBox = MakeMoneyBox(f, "Interface\\MoneyFrame\\UI-SilverIcon", 122)
+    self.copperBox = MakeMoneyBox(f, "Interface\\MoneyFrame\\UI-CopperIcon", 212)
     local function MoneyChanged()
         if Gamble.frame and Gamble.frame:IsShown() then Gamble:Refresh() end
     end
@@ -1809,7 +1812,7 @@ function Gamble:CreateUI()
     self.copperBox:SetScript("OnTextChanged", MoneyChanged)
 
     local action = MakeButton(f, 170, 28, "Open Bet")
-    action:SetPoint("TOPRIGHT", -22, -376); self.actionButton = action
+    action:SetPoint("TOPRIGHT", -28, -378); self.actionButton = action
     action:SetScript("OnClick", function() Gamble:PrimaryAction() end)
 
     local line = f:CreateTexture(nil, "ARTWORK"); line:SetColorTexture(.3, .3, .3, .7); line:SetHeight(1); line:SetPoint("TOPLEFT", 18, -422); line:SetPoint("TOPRIGHT", -18, -422); self.resultsLine = line
