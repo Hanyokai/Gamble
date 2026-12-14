@@ -80,6 +80,10 @@ function B:Render(main,kind,selected,open,progress)
     if type(level)~='number' or level<1 then level=60 end
     f.hint:SetText(kind and (kind=='RAID' and 'Current raids first. Select a raid.' or ('Level '..level..': matching dungeons first. Select a dungeon.')) or 'Choose Dungeons or Raids, then select an instance.')
     local entries=kind and GambleInstanceCatalog:List(kind,level) or {}
+    local frameWidth=main.frame.GetWidth and main.frame:GetWidth() or 520
+    local listWidth=math.max(444,frameWidth-56)
+    local sideInset=(listWidth-444)/2
+    f.content:SetWidth(listWidth)
     if f.kind~=kind then f.scroll:SetVerticalScroll(0);f.kind=kind end
     for _,card in ipairs(f.cards) do card:Hide() end
     for i,entry in ipairs(entries) do
@@ -105,7 +109,7 @@ function B:Render(main,kind,selected,open,progress)
             c:SetScript('OnLeave',function() GameTooltip:Hide() end)
             f.cards[i]=c
         end
-        c.entry=entry;c:ClearAllPoints();c:SetPoint('TOPLEFT',((i-1)%2)*229,-math.floor((i-1)/2)*114)
+        c.entry=entry;c:ClearAllPoints();c:SetPoint('TOPLEFT',sideInset+((i-1)%2)*229,-math.floor((i-1)/2)*114)
         c.title:SetText(entry.name);c.level:SetText('LV '..entry.minLevel..'–'..entry.maxLevel)
         c.art:SetTexture('Interface\\FrameGeneral\\UI-Background-Rock');c.art:SetVertexColor(.65,.55,.4)
         if entry.customArt then
