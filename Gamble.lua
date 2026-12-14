@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.52"
+local ADDON_VERSION = "0.19.53"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2919,6 +2919,10 @@ function Gamble:SetFormAreaVisible(visible)
 end
 
 function Gamble:RefreshRunningCards(wagers)
+    local frameWidth=self.frame.GetWidth and self.frame:GetWidth() or 520
+    local listWidth=max(440,frameWidth-56)
+    local sideInset=(listWidth-440)/2
+    self.runningContent:SetWidth(listWidth)
     for _, card in ipairs(self.runningCards) do card:Hide() end
     if self.emptyRunningCard then self.emptyRunningCard:Hide() end
     self.runningTitle:SetText("Active Bets (" .. #wagers .. ")")
@@ -2932,7 +2936,7 @@ function Gamble:RefreshRunningCards(wagers)
             card.text:SetPoint("CENTER")
             self.emptyRunningCard = card
         end
-        card:SetPoint("TOPLEFT", 2, -2); card:SetSize(440, 90); card.text:SetText("No active bets.")
+        card:ClearAllPoints();card:SetPoint("TOPLEFT", sideInset, -2); card:SetSize(440, 90); card.text:SetText("No active bets.")
         if GambleUIStyle then GambleUIStyle:BetCard(card,false) end
         card:Show()
         self.runningContent:SetHeight(96); return
@@ -2960,7 +2964,7 @@ function Gamble:RefreshRunningCards(wagers)
             end)
             self.runningCards[index] = card
         end
-        card.wager = wager; card:ClearAllPoints(); card:SetPoint("TOPLEFT", 2, -2 - ((index - 1) * 124)); card:SetSize(440, 114)
+        card.wager = wager; card:ClearAllPoints(); card:SetPoint("TOPLEFT", sideInset, -2 - ((index - 1) * 124)); card:SetSize(440, 114)
         if GambleUIStyle then GambleUIStyle:BetCard(card,not wager.result) end
         local own = not wager.don and OwnBet(wager) or nil
         local cardTitle = WagerLabel(wager)
