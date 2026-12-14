@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.44"
+local ADDON_VERSION = "0.19.45"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2357,7 +2357,7 @@ function Gamble:RefreshItemBossPicker()
     self.rosterScroll:SetShown(state.selectedBoss~=nil)
     if not self.itemBossStrip then
         local strip=CreateFrame("ScrollFrame",nil,self.frame)
-        strip:SetPoint("TOPLEFT",18,-200);strip:SetPoint("TOPRIGHT",-18,-200);strip:SetHeight(168);strip:EnableMouseWheel(true)
+        strip:SetPoint("TOPLEFT",18,-200);strip:SetPoint("TOPRIGHT",-18,-200);strip:SetHeight(166);strip:EnableMouseWheel(true)
         local content=CreateFrame("Frame",nil,strip); content:SetSize(stripWidth,168); strip:SetScrollChild(content)
         strip.bossBackground=strip:CreateTexture(nil,"BACKGROUND");strip.bossBackground:SetAllPoints(strip);strip.bossBackground:SetColorTexture(.018,.085,.135,1)
         strip:SetScript("OnMouseWheel",function(self,delta) self:SetVerticalScroll(max(0,math.min(self.maxScroll or 0,self:GetVerticalScroll()-delta*84))) end)
@@ -2403,7 +2403,7 @@ function Gamble:RefreshItemBossPicker()
         b:SetHighlightTexture(singleBoss and "" or "Interface\\Buttons\\ButtonHilight-Square","ADD")
         b:Show()
     end
-    local viewportHeight=singleBoss and 96 or 168
+    local viewportHeight=singleBoss and 96 or 166
     self.itemBossStrip:SetHeight(viewportHeight)
     local height=max(viewportHeight,math.ceil(#displayedBosses/6)*84)
     self.itemBossContent:SetSize(stripWidth,height)
