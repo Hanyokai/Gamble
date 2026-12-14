@@ -2,6 +2,22 @@
 GambleUIStyle = {}
 local Style = GambleUIStyle
 local NativeCreateFrame = CreateFrame
+function Style:ScrollList(scroll,content)
+    if ScrollUtil and ScrollUtil.InitScrollFrameWithScrollBar then
+        local bar=NativeCreateFrame("EventFrame",nil,scroll,"MinimalScrollBar")
+        bar:SetPoint("TOPLEFT",scroll,"TOPRIGHT",8,-2);bar:SetPoint("BOTTOMLEFT",scroll,"BOTTOMRIGHT",8,2)
+        ScrollUtil.InitScrollFrameWithScrollBar(scroll,bar)
+        scroll:SetScript("OnUpdate",nil)
+    end
+    local function wheel(_,delta)
+        if not scroll:IsVisible() or not scroll:IsMouseOver() then return end
+        local range=math.max(0,content:GetHeight()-scroll:GetHeight())
+        scroll:SetVerticalScroll(math.max(0,math.min(range,scroll:GetVerticalScroll()-delta*40)))
+    end
+    scroll:EnableMouseWheel(true);scroll:SetScript("OnMouseWheel",wheel)
+    content:EnableMouseWheel(true);content:SetScript("OnMouseWheel",wheel)
+    scroll.gambleWheel=wheel
+end
 function Style:LeftSideTab(tab)
     local function restyle(frame)
         if frame.GetRegions then

@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.63"
+local ADDON_VERSION = "0.19.64"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -822,10 +822,10 @@ local function AddSeriesBet(bettor, picks, stake)
     local resolvedPicks = {}
     for i = 1, #a.bosses do
         local pick = picks[i]
-        if a.mode=="BOSS_DAMAGE_SERIES" and not pick then pick={guid="RANK_PENDING",name="Noch kein Tipp"} end
+        if a.mode=="BOSS_DAMAGE_SERIES" and not pick then pick={guid="RANK_PENDING",name="No prediction"} end
         if not pick then return false end
         local guid, member = pick.guid, a.snapshot[pick.guid]
-        if a.mode == "BOSS_DAMAGE_SERIES" and (guid=="RANK_PENDING" or GambleDamageBets:Valid(a, guid)) then member = {name=guid=="RANK_PENDING" and "Noch kein Tipp" or "Top 3"} end
+        if a.mode == "BOSS_DAMAGE_SERIES" and (guid=="RANK_PENDING" or GambleDamageBets:Valid(a, guid)) then member = {name=guid=="RANK_PENDING" and "No prediction" or "Top 3"} end
         if not member and pick.name then
             for snapshotGUID, snapshotMember in pairs(a.snapshot) do
                 if SamePlayer(snapshotMember.name, pick.name) then guid, member = snapshotGUID, snapshotMember; break end
@@ -1819,10 +1819,11 @@ function Gamble:CreateUI()
     end)
     nextBoss:Hide(); self.nextBossButton = nextBoss
 
-    local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+    local scroll = CreateFrame("ScrollFrame", nil, f)
     scroll:SetPoint("TOPLEFT", 16, -216); scroll:SetSize(475, 149); self.rosterScroll = scroll
     local content = CreateFrame("Frame", nil, scroll); content:SetSize(450, 1); scroll:SetScrollChild(content)
     self.rosterContent, self.rosterButtons = content, {}
+    if GambleUIStyle then GambleUIStyle:ScrollList(scroll,content) end
 
     local stakeBackground=CreateFrame("Frame",nil,f,"BackdropTemplate")
     stakeBackground:SetFrameLevel(f:GetFrameLevel())
@@ -1865,9 +1866,10 @@ function Gamble:CreateUI()
     local seriesPopupHint = seriesPopup:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     seriesPopupHint:SetPoint("TOPLEFT", 18, -38); seriesPopupHint:SetPoint("TOPRIGHT", -18, -38); seriesPopupHint:SetJustifyH("LEFT")
     seriesPopupHint:SetText("Click a boss to view or change your prediction.")
-    local seriesPopupScroll = CreateFrame("ScrollFrame", nil, seriesPopup, "UIPanelScrollFrameTemplate")
+    local seriesPopupScroll = CreateFrame("ScrollFrame", nil, seriesPopup)
     seriesPopupScroll:SetPoint("TOPLEFT", 14, -62); seriesPopupScroll:SetPoint("BOTTOMRIGHT", -34, 16)
     local seriesPopupContent = CreateFrame("Frame", nil, seriesPopupScroll); seriesPopupContent:SetSize(310, 1); seriesPopupScroll:SetScrollChild(seriesPopupContent)
+    if GambleUIStyle then GambleUIStyle:ScrollList(seriesPopupScroll,seriesPopupContent) end
     seriesPopup:Hide()
     seriesReview:SetScript("OnClick", function()
         if seriesPopup:IsShown() then seriesPopup:Hide() else seriesPopup:Show(); seriesPopup:Raise(); Gamble:RefreshSeriesPopup() end
@@ -2527,6 +2529,7 @@ function Gamble:RefreshRoster()
         local b = self.rosterButtons[shown]
         if not b then
             b = CreateFrame("Button", nil, self.rosterContent, "BackdropTemplate")
+            b:EnableMouseWheel(true);b:SetScript("OnMouseWheel",self.rosterScroll.gambleWheel)
             b:SetSize(435, 30)
             b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 9, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
             if GambleUIStyle then GambleUIStyle:Row(b) end
@@ -2601,7 +2604,7 @@ function Gamble:RefreshRoster()
             b.gambleRankPlace=rankPlace
             if state.active and GambleDamageBets:IsMode(state.active.mode) then selected=rankPlace~=nil end
             local rankColor=rankPlace==2 and "|cffffd919" or rankPlace==3 and "|cffff3333" or "|cff33ff33"
-            b.selection:SetText(rankPlace and (rankColor.."Platz "..rankPlace.."|r") or "|cff33ff33SELECTED|r")
+            b.selection:SetText(rankPlace and (rankColor.."Rank "..rankPlace.."|r") or "|cff33ff33SELECTED|r")
             local r, g, bl = ClassColor(member.class); b.text:SetText(DisplayName(member.name)); b.text:SetTextColor(r, g, bl)
             b.text:ClearAllPoints(); b.text:SetPoint("LEFT", 15, 0); b.text:SetPoint("RIGHT", b, "CENTER", -35, 0)
             b.meta:ClearAllPoints(); b.meta:SetPoint("CENTER", b, "CENTER", 0, 0); b.meta:SetJustifyH("CENTER")
@@ -2816,6 +2819,7 @@ function Gamble:RefreshSeriesPopup()
         local row = self.seriesPopupRows[index]
         if not row then
             row = CreateFrame("Button", nil, self.seriesPopupContent)
+            row:EnableMouseWheel(true);row:SetScript("OnMouseWheel",self.seriesPopupContent:GetParent().gambleWheel)
             row:SetSize(306, 36); row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
             row.bg = row:CreateTexture(nil, "BACKGROUND"); row.bg:SetAllPoints(); row.bg:SetColorTexture(.08, .08, .08, .86)
             row.boss = row:CreateFontString(nil, "OVERLAY", "GameFontNormal"); row.boss:SetPoint("TOPLEFT", 8, -5); row.boss:SetPoint("TOPRIGHT", -8, -5); row.boss:SetJustifyH("LEFT")
@@ -2825,6 +2829,7 @@ function Gamble:RefreshSeriesPopup()
             row.rareIcon = row:CreateTexture(nil, "OVERLAY")
             row.rareIcon:SetSize(28, 28); row.rareIcon:SetPoint("LEFT", 2, 0)
             row.rareIcon:SetAtlas("ui-hud-unitframe-target-portraiton-boss-rare-silver")
+            row.face=row:CreateTexture(nil,"ARTWORK");row.face:SetSize(28,28);row.face:SetPoint("LEFT",2,0)
             row:SetScript("OnClick", function(button)
                 state.seriesStep = button.bossIndex
                 local selected = state.seriesPicks[state.seriesStep]
@@ -2844,19 +2849,20 @@ function Gamble:RefreshSeriesPopup()
         if showResults then row.actual:SetText(GambleDamageBets:BossResultText(state.active,index)) end
         local rare = GambleData.IsRareBoss(boss)
         row.rareIcon:SetShown(rare)
-        row.boss:ClearAllPoints(); row.boss:SetPoint("TOPLEFT", rare and 34 or 8, -5); row.boss:SetPoint("TOPRIGHT", -8, -5)
-        row.pick:ClearAllPoints(); row.pick:SetPoint("TOPLEFT", rare and 34 or 8, -21); row.pick:SetPoint("TOPRIGHT", -8, -21)
-        local unavailableLabel=state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and " |cffff5555[DMG NICHT LESBAR]|r" or " |cffaaaaaa[SKIPPED]|r"
+        if GambleBossPortraits then GambleBossPortraits:Set(row.face,{name=boss.name,npcID=boss.npcID,instanceName=state.active and state.active.instanceName or state.preselectedInstance}) end
+        row.boss:ClearAllPoints(); row.boss:SetPoint("TOPLEFT", 36, -5); row.boss:SetPoint("TOPRIGHT", -8, -5)
+        row.pick:ClearAllPoints(); row.pick:SetPoint("TOPLEFT", 36, -21); row.pick:SetPoint("TOPRIGHT", -8, -21)
+        local unavailableLabel=state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and " |cffff5555[DAMAGE UNAVAILABLE]|r" or " |cffaaaaaa[SKIPPED]|r"
         row.boss:SetText(index .. ". " .. boss.name .. (rare and " |cffaaaaaa[OPTIONAL RARE]|r" or "") .. (down and (down.name == "Not scored" and unavailableLabel or " |cffff3333[DOWN]|r") or (running and " |cffffd100[RUNNING]|r" or "")))
         row.pick:SetText("Your prediction: " .. (pick and ClassColoredName(pick.guid, pick.name) or "|cffff5555not selected|r"))
         if state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and pick then
             local names={}
             for place,guid in ipairs(GambleDamageBets:Decode(pick.guid)) do
                 local member = (state.active.snapshot or {})[guid] or FindRosterByGUID(guid)
-                local name=DisplayName(member and member.name or "Unbekannter Spieler")
+                local name=DisplayName(member and member.name or "Unknown player")
                 names[#names+1]=place..". "..GambleDamageBets:PredictionName(state.active,index,place,guid,name)
             end
-            row.pick:SetText(#names>0 and table.concat(names," / ") or "|cffff5555Noch kein Tipp – Auswahl vor dem Boss-Pull|r")
+            row.pick:SetText(#names>0 and table.concat(names," / ") or "|cffff5555No prediction – choose before the pull|r")
         end
         row.bg:SetColorTexture(index == state.seriesStep and .22 or .08, index == state.seriesStep and .17 or .08, .04, .9)
         row:Show()
@@ -3014,7 +3020,7 @@ function Gamble:RefreshRunningCards(wagers)
             end)
             self.runningCards[index] = card
         end
-        card.wager = wager; card:ClearAllPoints(); card:SetPoint("TOPLEFT", sideInset, -2 - ((index - 1) * 160)); card:SetSize(440, 150)
+        card.wager = wager; card:ClearAllPoints(); card:SetPoint("TOPLEFT", sideInset, -2 - ((index - 1) * 180)); card:SetSize(440, 170)
         card.pick:SetWordWrap(true);card.pick:SetHeight(56);card.pick:SetJustifyV("TOP")
         if GambleUIStyle then GambleUIStyle:BetCard(card,not wager.result) end
         local own = not wager.don and OwnBet(wager) or nil
@@ -3023,6 +3029,15 @@ function Gamble:RefreshRunningCards(wagers)
             cardTitle = cardTitle .. " – " .. wager.bossName
         end
         card.title:SetText(cardTitle)
+        local instance=wager.instanceName
+        if not card.instance then
+            card.instance=card:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+            card.instance:SetPoint("TOPLEFT",14,-35);card.instance:SetPoint("TOPRIGHT",-14,-35);card.instance:SetJustifyH("CENTER")
+        end
+        card.instance:SetText(instance or "");card.instance:SetShown(instance and instance~="" or false)
+        local contextY=instance and instance~="" and -54 or -38
+        card.context:ClearAllPoints();card.context:SetPoint("TOPLEFT",14,contextY);card.context:SetPoint("TOPRIGHT",-14,contextY)
+        card.pick:ClearAllPoints();card.pick:SetPoint("TOPLEFT",14,contextY-20);card.pick:SetPoint("TOPRIGHT",-14,contextY-20)
         if wager.rps then
             card.context:SetText(wager.context or "Mehrspieler")
             card.pick:SetText(wager.minimum==0 and "Pussy Mode" or ("Einsatz pro Spieler: "..Money(wager.minimum)))
@@ -3044,7 +3059,7 @@ function Gamble:RefreshRunningCards(wagers)
         end
         card:Show()
     end
-    self.runningContent:SetHeight(max(1, #wagers * 160))
+    self.runningContent:SetHeight(max(1, #wagers * 180))
 end
 
 function Gamble:RefreshBettingNavigation()
@@ -3270,7 +3285,7 @@ function Gamble:Refresh()
     else
         if IsBossSeries(a.mode) then
             local boss = a.bosses[state.seriesStep]
-            self.status:SetText(a.mode=="BOSS_DAMAGE_SERIES" and "Boss rechts wählen – Platzierungen vor dem jeweiligen Pull hier setzen." or (SeriesPicksComplete(state.seriesPicks, a.bosses) and ("All " .. #a.bosses .. " predictions complete – pay your stake or review your picks.") or (boss and ("Boss " .. state.seriesStep .. "/" .. #a.bosses .. ": " .. boss.name .. " – choose your prediction. Minimum " .. Money(a.minimum)) or "All predictions selected – pay your stake.")))
+            self.status:SetText(a.mode=="BOSS_DAMAGE_SERIES" and "Select a boss on the right and choose all ranks before the pull." or (SeriesPicksComplete(state.seriesPicks, a.bosses) and ("All " .. #a.bosses .. " predictions complete – pay your stake or review your picks.") or (boss and ("Boss " .. state.seriesStep .. "/" .. #a.bosses .. ": " .. boss.name .. " – choose your prediction. Minimum " .. Money(a.minimum)) or "All predictions selected – pay your stake.")))
         else self.status:SetText(WagerLabel(a) .. (a.mode=="ITEM_DROP" and "\nMinimum " or " · " .. (a.context ~= "" and (a.context .. " · ") or "") .. "Minimum ") .. Money(a.minimum)) end
         local pendingNames = PendingPaymentNames(a)
         if #pendingNames > 0 then self.status:SetText("Awaiting payment from: " .. table.concat((function() local names = {}; for _, name in ipairs(pendingNames) do names[#names + 1] = DisplayName(name) end; return names end)(), ", ")) end

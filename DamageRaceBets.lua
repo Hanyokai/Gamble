@@ -34,7 +34,7 @@ function B:Decode(token)
 end
 function B:Valid(a,token)
     local picks,seen=self:Decode(token),{}
-    if #picks~=self:Places(a) or #picks<2 then return false end
+    if #picks~=self:Places(a) or #picks<1 then return false end
     for _,guid in ipairs(picks) do
         if not a.snapshot[guid] or seen[guid] then return false end
         seen[guid]=true
@@ -228,7 +228,7 @@ function B:PreparePicks(a,picks)
     if not a or a.mode~="BOSS_DAMAGE_SERIES" then return picks end
     picks=picks or {}
     for i=1,#a.bosses do
-        if not picks[i] then picks[i]={guid="RANK_PENDING",name="Noch kein Tipp"} end
+        if not picks[i] then picks[i]={guid="RANK_PENDING",name="No prediction"} end
     end
     return picks
 end

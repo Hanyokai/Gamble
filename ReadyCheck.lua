@@ -89,7 +89,7 @@ function Ready:Render(main,wager,visible,same,me,send)
         row:SetPoint("TOPLEFT",0,-((index-1)*38))
         row.name:SetText((name:match("^([^%-]+)") or name)..(same(name,wager.host) and " (Bank)" or ""))
         row.payment:SetText(paid and "|cff55ff55PAID|r" or "|cffff5555NOT PAID|r")
-        row.ready:SetText(self:IsReady(wager,name,same) and "|cff55ff55READY|r" or (not self:HasPredictions(wager,name,same) and "|cffffcc55TIPPS FEHLEN|r" or "|cffffcc55NOT READY|r"))
+        row.ready:SetText(self:IsReady(wager,name,same) and "|cff55ff55READY|r" or (not self:HasPredictions(wager,name,same) and "|cffffcc55PICKS MISSING|r" or "|cffffcc55NOT READY|r"))
         if wager.result and wager.result.rankedDamage then
             local score=(wager.rankScores or {})[name] or 0
             local winner=not wager.result.void and score==(wager.rankBest or 0) and score>0
