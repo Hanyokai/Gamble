@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.80"
+local ADDON_VERSION = "0.19.81"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -3467,8 +3467,12 @@ function Gamble:Refresh()
         else self.status:SetText(WagerLabel(a) .. (a.mode=="ITEM_DROP" and "\nMinimum " or " · " .. (a.context ~= "" and (a.context .. " · ") or "") .. "Minimum ") .. Money(a.minimum)) end
         local pendingNames = PendingPaymentNames(a)
         if #pendingNames > 0 then self.status:SetText("Awaiting payment from: " .. table.concat((function() local names = {}; for _, name in ipairs(pendingNames) do names[#names + 1] = DisplayName(name) end; return names end)(), ", ")) end
-        if a.mode=="BOSS_DAMAGE_SERIES" then
-            local boss=a.bosses[state.seriesStep]
+        if a.mode=="BOSS_DAMAGE_SERIES" or a.mode=="LAST_MAN_STANDING" then
+            local boss=a.mode=="BOSS_DAMAGE_SERIES" and a.bosses[state.seriesStep] or nil
+            if a.mode=="LAST_MAN_STANDING" and a.bossName and a.bossName~="" then
+                for _,entry in ipairs(BOSS_FALLBACKS[ResolveInstanceDataName(a.instanceName or "")] or state.bosses) do if entry.name==a.bossName then boss=entry;break end end
+                boss=boss or {name=a.bossName,encounterID=a.bossEncounterID}
+            end
             if boss then
                 if not self.seriesSelectedFace then
                     local portrait=CreateFrame("Frame",nil,self.frame)
@@ -3491,7 +3495,7 @@ function Gamble:Refresh()
                 end
                 self.seriesSelectedFace:Show()
                 self.status:ClearAllPoints();self.status:SetPoint("TOPLEFT",92,-143);self.status:SetPoint("TOPRIGHT",-18,-143);self.status:SetJustifyH("LEFT")
-                self.status:SetText(boss.name.."\nChoose the player rankings for this boss.")
+                self.status:SetText(boss.name.."\n"..(a.mode=="LAST_MAN_STANDING" and ("Stake: "..Money(a.minimum)) or "Choose the player rankings for this boss."))
             end
         end
         local enteredStake = CurrentStake()
