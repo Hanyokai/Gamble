@@ -68,7 +68,8 @@ end
 function R:Toggle(main)
     if not self.frame then
         local f=CreateFrame('Frame','GambleRatingFrame',main.frame,'BasicFrameTemplateWithInset')
-        f:SetSize(430,330);f:SetPoint('TOPLEFT',main.frame,'TOPRIGHT',8,0);f:SetFrameStrata('DIALOG');f:SetClampedToScreen(true)
+        f:SetSize(430,330);f:SetPoint('TOPLEFT',main.frame,'TOPRIGHT',8,0);f:SetFrameStrata('FULLSCREEN_DIALOG');f:SetClampedToScreen(true)
+        f:HookScript('OnMouseDown',function() f:Raise() end)
         f.TitleText:SetText('Gypsy Gamble - Rating')
         if GambleUIStyle then GambleUIStyle:Window(f) end
         local text=f:CreateFontString(nil,'OVERLAY','GameFontHighlight')
@@ -76,7 +77,7 @@ function R:Toggle(main)
         local note=f:CreateFontString(nil,'OVERLAY','GameFontDisableSmall')
         note:SetPoint('BOTTOMLEFT',20,16);note:SetPoint('BOTTOMRIGHT',-20,16);note:SetJustifyH('CENTER')
         note:SetText('Result-based gold balance; payouts may still be pending.\nRecords begin with available saved bets. Deleted history cannot be recovered.')
-        f:HookScript('OnShow',function() R:Refresh();main:RefreshSideSelection() end)
+        f:HookScript('OnShow',function() f:Raise();R:Refresh();main:RefreshSideSelection() end)
         f:HookScript('OnHide',function() main:RefreshSideSelection() end)
         f:Hide();self.frame=f;self.text=text
         f:Show()
