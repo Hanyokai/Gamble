@@ -659,11 +659,11 @@ function Bank:DismissForInteraction(owner)
     self.frame:Hide()
 end
 
-function Bank:AttachToMainUI(mainFrame, settingsButton)
+function Bank:AttachToMainUI(mainFrame)
     if self.frame or not mainFrame then return end
     local button = CreateFrame("Button", nil, mainFrame)
     button:SetSize(24, 24)
-    if settingsButton then button:SetPoint("LEFT", settingsButton, "RIGHT", 6, 0) else button:SetPoint("TOPLEFT", 322, -36) end
+    button:SetPoint("TOPRIGHT", mainFrame, "TOPRIGHT", -18, -36)
     local icon = button:CreateTexture(nil, "ARTWORK")
     icon:SetAllPoints()
     icon:SetAtlas("plunderstorm-menu-shop-selected", false)

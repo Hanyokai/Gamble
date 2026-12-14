@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.53"
+local ADDON_VERSION = "0.19.56"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1677,27 +1677,19 @@ function Gamble:CreateUI()
     if GambleUIStyle then GambleUIStyle:Window(f) end
     f:HookScript("OnHide", function() Gamble:CloseAuxiliaryWindows() end)
 
-    local settingsButton = CreateFrame("Button", nil, f)
-    settingsButton:SetSize(24, 24)
-    local settingsIcon = settingsButton:CreateTexture(nil, "ARTWORK")
-    settingsIcon:SetAllPoints(); settingsIcon:SetAtlas("mechagon-projects", false)
-    settingsButton:SetNormalTexture(settingsIcon)
-    settingsButton:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    local settingsButton = CreateFrame("Button", nil, f, "LargeSideTabButtonTemplate")
+    settingsButton:SetSize(44,52)
+    local settingsIcon = settingsButton.Icon or settingsButton:CreateTexture(nil, "ARTWORK")
+    settingsIcon:SetSize(27,27);settingsIcon:SetPoint("CENTER")
+    settingsIcon:SetAtlas("mechagon-projects", false)
+    if settingsButton.SetFillToInterior then settingsButton:SetFillToInterior(true) end
     settingsButton:SetScript("OnEnter", function(button)
         GameTooltip:SetOwner(button, "ANCHOR_RIGHT"); GameTooltip:SetText("Gamble Settings"); GameTooltip:Show()
     end)
     settingsButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
     self.settingsButton = settingsButton
 
-    local search = CreateFrame("EditBox", nil, f, "SearchBoxTemplate")
-    if search.Instructions then search.Instructions:SetText("Search") end
-    search:SetSize(260, 24); search:SetPoint("TOPLEFT", 18, -36); search:SetAutoFocus(false)
-    settingsButton:SetPoint("LEFT", search, "RIGHT", 8, 0)
-    search:SetScript("OnTextChanged", function(box)
-        SearchBoxTemplate_OnTextChanged(box)
-        Gamble:RefreshTypeDropdown()
-    end)
-    self.searchBox = search
+    settingsButton:SetPoint("TOPRIGHT",f,"TOPLEFT",0,-134)
 
     local function MakeBettingTab(text)
         local tab = CreateFrame("Button", nil, f, "BackdropTemplate")
@@ -1706,9 +1698,10 @@ function Gamble:CreateUI()
         tab:SetText(text); tab:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         return tab
     end
-    local newTab = MakeBettingTab("")
+    local newTab = CreateFrame("Button",nil,f,"LargeSideTabButtonTemplate")
+    if newTab.SetFillToInterior then newTab:SetFillToInterior(true) end
     newTab:SetSize(44,52);newTab:SetPoint("TOPRIGHT",f,"TOPLEFT",0,-80)
-    local newIcon=newTab:CreateTexture(nil,"ARTWORK");newIcon:SetSize(27,27);newIcon:SetPoint("CENTER",-2,3)
+    local newIcon=newTab.Icon or newTab:CreateTexture(nil,"ARTWORK");newIcon:SetSize(27,27);newIcon:SetPoint("CENTER",-2,3)
     newIcon:SetTexture("Interface\\Buttons\\UI-GroupLoot-Dice-Up");newIcon:SetVertexColor(1,.82,.15)
     local plus=newTab:CreateFontString(nil,"OVERLAY","GameFontNormalLarge");plus:SetPoint("BOTTOMRIGHT",-5,5);plus:SetText("+");plus:SetTextColor(1,.82,.1)
     newTab:SetScript("OnClick", function() Gamble:SelectBettingTab("NEW") end)
@@ -1717,10 +1710,8 @@ function Gamble:CreateUI()
     local runningTab = MakeBettingTab("Active Bets")
     runningTab:SetHeight(20);runningTab:SetPoint("TOPLEFT",18,-66);runningTab:SetPoint("TOPRIGHT",-18,-66)
     local heading=runningTab:GetFontString();heading:ClearAllPoints();heading:SetPoint("LEFT",8,0);heading:SetPoint("RIGHT",-30,0);heading:SetJustifyH("LEFT")
-    runningTab.fold=runningTab:CreateFontString(nil,"OVERLAY","GameFontNormalLarge");runningTab.fold:SetPoint("RIGHT",-8,0);runningTab.fold:SetTextColor(1,.82,0)
     runningTab:SetScript("OnClick", function()
-        if Gamble.uiTab=="RUNNING" then Gamble.betsCollapsed=not Gamble.betsCollapsed;Gamble:Refresh()
-        else Gamble.betsCollapsed=false;Gamble:SelectBettingTab("RUNNING") end
+        Gamble:SelectBettingTab("RUNNING")
     end)
     self.newBetTab, self.runningBetsTab = newTab, runningTab
 
@@ -1868,7 +1859,7 @@ function Gamble:CreateUI()
     f:HookScript("OnHide", function() detailsPopup:Hide() end)
     self.detailsPopup, self.detailsContent, self.detailsText = detailsPopup, detailsContent, detailsText
 
-    if GambleBankSecurity then GambleBankSecurity:AttachToMainUI(f, settingsButton) end
+    if GambleBankSecurity then GambleBankSecurity:AttachToMainUI(f) end
 
     local runningTitle = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     runningTitle:SetPoint("TOP", 0, -112); runningTitle:SetJustifyH("CENTER"); runningTitle:SetText("Active Bets")
@@ -2875,7 +2866,7 @@ end
 function Gamble:OpenHome()
     self:CloseBankPanel()
     if not self.frame then self:CreateUI() end
-    self.uiTab="RUNNING";self.detailWagerID=nil;state.active=nil;self.betsCollapsed=false
+    self.uiTab="RUNNING";self.detailWagerID=nil;state.active=nil
     self.frame:Show();self:Refresh()
 end
 
@@ -3006,9 +2997,8 @@ function Gamble:RefreshBettingNavigation()
     local hasLiveBet=liveCount>0
     if GambleUIStyle then GambleUIStyle:BetNavigation(self,self.uiTab=="NEW",hasLiveBet) end
     self.runningBetsTab:SetText("Active Bets "..liveCount.."/"..#wagers)
-    if self.runningBetsTab.fold then self.runningBetsTab.fold:SetText(self.betsCollapsed and "+" or "−") end
     self.activeBanner:Hide()
-    self.runningTitle:Hide(); self.runningScroll:SetShown(runningView and not self.betsCollapsed)
+    self.runningTitle:Hide(); self.runningScroll:SetShown(runningView)
     if runningView then self:RefreshRunningCards(wagers) end
     return runningView
 end
