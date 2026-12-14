@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.76"
+local ADDON_VERSION = "0.19.77"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2443,7 +2443,14 @@ function Gamble:RefreshItemBossPicker()
             b:SetScript("OnClick",function(self)
                 GameTooltip:Hide()
                 state.selectedBoss=self.boss; state.selectedGUID,state.selectedName=nil,nil
-                LoadBossLoot(self.boss); Gamble:Refresh()
+                LoadBossLoot(self.boss)
+                local wager=state.active
+                if wager and wager.mode=="ITEM_DROP" and wager.setupPending and SamePlayer(wager.host,PlayerName()) and not wager.locked and not wager.result then
+                    wager.bossName,wager.context,wager.bossEncounterID=BossContext()
+                    Send("CONFIG",wager.id,wager.bossName or "",wager.bossEncounterID or "",wager.context or "")
+                    SaveSession()
+                end
+                Gamble:Refresh()
             end)
             self.itemBossButtons[index]=b
         end
@@ -3640,6 +3647,9 @@ function Gamble:PrimaryAction()
             if not registered then RemoveWager(state.active); state.active = nil; Print("BET BLOCKED – " .. tostring(reason)); self:Refresh(); return end
         end
         state.active.setupPending = true
+        if state.active.mode=="ITEM_DROP" and state.selectedBoss then
+            state.active.bossName,state.active.context,state.active.bossEncounterID=BossContext()
+        end
         if state.selectedType == "LAST_MAN_STANDING" then state.active.lmsState = "CREATED"; DebugLMS("BET_OPEN") end
         AnnounceWager(state.active)
         self.uiTab = "DETAIL"; self.detailWagerID = state.active.id
