@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.62"
+local ADDON_VERSION = "0.19.63"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2018,16 +2018,16 @@ function Gamble:CreateUI()
     settings:SetScript("OnDragStart", settings.StartMoving); settings:SetScript("OnDragStop", settings.StopMovingOrSizing)
     settings.TitleText:SetText("Gamble - Settings")
     local settingsTitle = settings:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    settingsTitle:SetPoint("TOPLEFT", 22, -48); settingsTitle:SetText("Notifications")
+    settingsTitle:SetPoint("TOP", 0, -48); settingsTitle:SetText("Notifications")
     local autoPopup = CreateFrame("CheckButton", "GambleAutoWagerPopupCheck", settings, "UICheckButtonTemplate")
-    autoPopup:SetPoint("TOPLEFT", 18, -78); autoPopup:SetSize(26, 26)
+    autoPopup:SetPoint("TOPLEFT", 25, -78); autoPopup:SetSize(26, 26)
     local autoPopupText = autoPopup.Text or _G[autoPopup:GetName() .. "Text"]
     if autoPopupText then
         autoPopupText:SetText("Automatically show invitations for new group bets")
-        autoPopupText:SetWidth(350); autoPopupText:SetJustifyH("LEFT")
+        autoPopupText:SetWidth(350); autoPopupText:SetJustifyH("CENTER")
     end
     local settingsHint = settings:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    settingsHint:SetPoint("TOPLEFT", 50, -112); settingsHint:SetPoint("TOPRIGHT", -22, -112); settingsHint:SetJustifyH("LEFT")
+    settingsHint:SetPoint("TOPLEFT", 22, -112); settingsHint:SetPoint("TOPRIGHT", -22, -112); settingsHint:SetJustifyH("CENTER")
     settingsHint:SetText("When disabled, new bets remain visible without opening  to invitation.")
     autoPopup:SetScript("OnClick", function(button)
         GambleDB.settings = GambleDB.settings or {}
@@ -3014,7 +3014,8 @@ function Gamble:RefreshRunningCards(wagers)
             end)
             self.runningCards[index] = card
         end
-        card.wager = wager; card:ClearAllPoints(); card:SetPoint("TOPLEFT", sideInset, -2 - ((index - 1) * 124)); card:SetSize(440, 114)
+        card.wager = wager; card:ClearAllPoints(); card:SetPoint("TOPLEFT", sideInset, -2 - ((index - 1) * 160)); card:SetSize(440, 150)
+        card.pick:SetWordWrap(true);card.pick:SetHeight(56);card.pick:SetJustifyV("TOP")
         if GambleUIStyle then GambleUIStyle:BetCard(card,not wager.result) end
         local own = not wager.don and OwnBet(wager) or nil
         local cardTitle = WagerLabel(wager)
@@ -3030,7 +3031,8 @@ function Gamble:RefreshRunningCards(wagers)
             card.pick:SetText(wager.summary or "")
         else
             card.context:SetText((wager.bossName and wager.bossName ~= "" and ("Boss: " .. wager.bossName)) or (wager.context and wager.context ~= "" and wager.context) or "Boss: auto-detect")
-            card.pick:SetText("Your prediction: " .. (own and (own.targetName and DisplayName(own.targetName) or "Boss series selected") or "not joined") .. "    Stake: " .. Money(own and own.stake or wager.minimum))
+            local prediction=own and (own.targetName and (wager.mode=="ITEM_DROP" and own.targetName or DisplayName(own.targetName)) or "Boss series selected") or "not joined"
+            card.pick:SetText("Your prediction: " .. prediction .. "\n\nStake: " .. Money(own and own.stake or wager.minimum))
         end
         card.age:SetText("Age: " .. FormatDuration(time() - WagerStartedAt(wager)))
         if wager.result then
@@ -3042,7 +3044,7 @@ function Gamble:RefreshRunningCards(wagers)
         end
         card:Show()
     end
-    self.runningContent:SetHeight(max(1, #wagers * 124))
+    self.runningContent:SetHeight(max(1, #wagers * 160))
 end
 
 function Gamble:RefreshBettingNavigation()
@@ -3269,7 +3271,7 @@ function Gamble:Refresh()
         if IsBossSeries(a.mode) then
             local boss = a.bosses[state.seriesStep]
             self.status:SetText(a.mode=="BOSS_DAMAGE_SERIES" and "Boss rechts wählen – Platzierungen vor dem jeweiligen Pull hier setzen." or (SeriesPicksComplete(state.seriesPicks, a.bosses) and ("All " .. #a.bosses .. " predictions complete – pay your stake or review your picks.") or (boss and ("Boss " .. state.seriesStep .. "/" .. #a.bosses .. ": " .. boss.name .. " – choose your prediction. Minimum " .. Money(a.minimum)) or "All predictions selected – pay your stake.")))
-        else self.status:SetText(WagerLabel(a) .. " · " .. (a.mode~="ITEM_DROP" and a.context ~= "" and (a.context .. " · ") or "") .. "Minimum " .. Money(a.minimum)) end
+        else self.status:SetText(WagerLabel(a) .. (a.mode=="ITEM_DROP" and "\nMinimum " or " · " .. (a.context ~= "" and (a.context .. " · ") or "") .. "Minimum ") .. Money(a.minimum)) end
         local pendingNames = PendingPaymentNames(a)
         if #pendingNames > 0 then self.status:SetText("Awaiting payment from: " .. table.concat((function() local names = {}; for _, name in ipairs(pendingNames) do names[#names + 1] = DisplayName(name) end; return names end)(), ", ")) end
         local enteredStake = CurrentStake()
