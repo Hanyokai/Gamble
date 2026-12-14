@@ -51,7 +51,7 @@ function R:Totals()
 end
 local function money(copper)
     local sign=copper<0 and '-' or '';copper=math.abs(copper)
-    return sign..math.floor(copper/10000)..'g '..math.floor(copper/100)%100 ..'s '..copper%100 ..'c'
+    return sign..math.floor(copper/10000)..' |TInterface\\MoneyFrame\\UI-GoldIcon:12:12:0:0|t '..math.floor(copper/100)%100 ..' |TInterface\\MoneyFrame\\UI-SilverIcon:12:12:0:0|t '..copper%100 ..' |TInterface\\MoneyFrame\\UI-CopperIcon:12:12:0:0|t'
 end
 function R:Refresh()
     if not self.frame then return end
