@@ -2,6 +2,24 @@
 GambleUIStyle = {}
 local Style = GambleUIStyle
 local NativeCreateFrame = CreateFrame
+function Style:LeftSideTab(tab)
+    local function restyle(frame)
+        if frame.GetRegions then
+            for _,region in ipairs({frame:GetRegions()}) do
+                if region.IsObjectType and region:IsObjectType("Texture") then
+                    region:SetDesaturated(true)
+                    region:SetVertexColor(.75,.75,.75)
+                    if region~=tab.Icon and region.GetTexCoord then
+                        local a,b,c,d,e,f,g,h=region:GetTexCoord()
+                        if h then region:SetTexCoord(e,f,g,h,a,b,c,d) end
+                    end
+                end
+            end
+        end
+        if frame.GetChildren then for _,child in ipairs({frame:GetChildren()}) do restyle(child) end end
+    end
+    restyle(tab)
+end
 local function Outline(owner)
     local border=NativeCreateFrame("Frame",nil,owner,"BackdropTemplate")
     border:SetFrameLevel(owner:GetFrameLevel())

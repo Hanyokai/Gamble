@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.56"
+local ADDON_VERSION = "0.19.57"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1707,6 +1707,7 @@ function Gamble:CreateUI()
     newTab:SetScript("OnClick", function() Gamble:SelectBettingTab("NEW") end)
     newTab:SetScript("OnEnter",function(button) GameTooltip:SetOwner(button,"ANCHOR_LEFT");GameTooltip:SetText("New Bet",1,.82,0);GameTooltip:AddLine("Open the bet creation page.",1,1,1);GameTooltip:Show() end)
     newTab:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    if GambleUIStyle then GambleUIStyle:LeftSideTab(newTab);GambleUIStyle:LeftSideTab(settingsButton) end
     local runningTab = MakeBettingTab("Active Bets")
     runningTab:SetHeight(20);runningTab:SetPoint("TOPLEFT",18,-66);runningTab:SetPoint("TOPRIGHT",-18,-66)
     local heading=runningTab:GetFontString();heading:ClearAllPoints();heading:SetPoint("LEFT",8,0);heading:SetPoint("RIGHT",-30,0);heading:SetJustifyH("LEFT")
