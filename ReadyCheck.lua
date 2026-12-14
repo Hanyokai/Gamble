@@ -86,7 +86,8 @@ function Ready:Render(main,wager,visible,same,me,send)
             self.rows[index]=row
         end
         local paid=self:IsPaid(wager,name,same)
-        row:SetPoint("TOPLEFT",0,-((index-1)*38))
+        local frameWidth=main.frame.GetWidth and main.frame:GetWidth() or 520
+        row:ClearAllPoints();row:SetPoint("TOPLEFT",(frameWidth-36-450)/2,-((index-1)*38))
         row.name:SetText((name:match("^([^%-]+)") or name)..(same(name,wager.host) and " (Bank)" or ""))
         row.payment:SetText(paid and "|cff55ff55PAID|r" or "|cffff5555NOT PAID|r")
         row.ready:SetText(self:IsReady(wager,name,same) and "|cff55ff55READY|r" or (not self:HasPredictions(wager,name,same) and "|cffffcc55PICKS MISSING|r" or "|cffffcc55NOT READY|r"))

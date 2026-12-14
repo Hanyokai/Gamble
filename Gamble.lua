@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.67"
+local ADDON_VERSION = "0.19.70"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1862,6 +1862,7 @@ function Gamble:CreateUI()
     seriesPopup:SetFrameStrata("DIALOG"); seriesPopup:SetClampedToScreen(true); seriesPopup:SetMovable(true); seriesPopup:EnableMouse(true)
     seriesPopup:RegisterForDrag("LeftButton"); seriesPopup:SetScript("OnDragStart", seriesPopup.StartMoving); seriesPopup:SetScript("OnDragStop", seriesPopup.StopMovingOrSizing)
     seriesPopup.TitleText:SetText("Gamble - Boss Picks")
+    if GambleUIStyle then GambleUIStyle:Window(seriesPopup) end
     if seriesPopup.CloseButton then seriesPopup.CloseButton:Hide(); seriesPopup.CloseButton:Disable() end
     local seriesPopupHint = seriesPopup:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     seriesPopupHint:SetPoint("TOPLEFT", 18, -38); seriesPopupHint:SetPoint("TOPRIGHT", -18, -38); seriesPopupHint:SetJustifyH("LEFT")
@@ -2542,7 +2543,9 @@ function Gamble:RefreshRoster()
             self.rosterButtons[shown] = b
         end
         local rowStep=itemMode and 42 or 34
-        b:ClearAllPoints(); b:SetPoint("TOPLEFT", 0, -(shown - 1) * rowStep); b:SetHeight(itemMode and 38 or 30)
+        local rosterWidth=(self.frame.GetWidth and self.frame:GetWidth() or 520)-32
+        local rowInset=itemMode and 0 or (rosterWidth-435)/2
+        b:ClearAllPoints(); b:SetPoint("TOPLEFT", rowInset, -(shown - 1) * rowStep); b:SetHeight(itemMode and 38 or 30)
         b:Show(); b.member = member; b.gambleRankPlace=nil
         if b.itemIcon then b.itemIcon:Hide() end
         b.text:ClearAllPoints(); b.meta:ClearAllPoints()
@@ -2824,8 +2827,19 @@ function Gamble:ToggleSeriesBoss(name,included)
     local bosses={}
     for _,boss in ipairs(a.rankBossPool or a.bosses) do if not a.rankBossExcluded[boss.name] then bosses[#bosses+1]=boss end end
     if #bosses==0 then a.rankBossExcluded[name]=nil;Print("Select at least one boss.");self:Refresh();return end
+    local oldStep=state.seriesStep
+    local oldBoss=a.bosses[oldStep]
+    local selectedName=oldBoss and oldBoss.name
+    if selectedName==name and not included then
+        selectedName=nil
+        for i=oldStep+1,#a.bosses do if not a.rankBossExcluded[a.bosses[i].name] then selectedName=a.bosses[i].name;break end end
+        if not selectedName then for i=oldStep-1,1,-1 do if not a.rankBossExcluded[a.bosses[i].name] then selectedName=a.bosses[i].name;break end end end
+    end
     state.seriesPicks=GambleDamageBets:ReplaceBossList(a,bosses,state.seriesPicks)
-    state.seriesStep=1;state.selectedGUID=nil;state.selectedName=nil
+    state.seriesStep=1
+    for i,boss in ipairs(bosses) do if boss.name==selectedName then state.seriesStep=i;break end end
+    local pick=state.seriesPicks[state.seriesStep]
+    state.selectedGUID=pick and pick.guid or nil;state.selectedName=pick and pick.name or nil
     self:SendRankBossList(a);SaveSession();self:Refresh()
 end
 
@@ -2899,7 +2913,14 @@ function Gamble:RefreshSeriesPopup()
             end
             row.pick:SetText(#names>0 and table.concat(names," / ") or "|cffff5555No prediction – choose before the pull|r")
         end
-        row.bg:SetColorTexture(index == state.seriesStep and .22 or .08, index == state.seriesStep and .17 or .08, .04, .9)
+        local current=bossIndex and bossIndex==state.seriesStep
+        if bossIndex then
+            row.bg:SetColorTexture(current and .035 or .018,current and .105 or .085,current and .14 or .135,1)
+        else
+            row.bg:SetColorTexture(.04,.04,.04,1)
+        end
+        local highlight=row:GetHighlightTexture();if highlight then highlight:SetAlpha(bossIndex and .15 or 0) end
+        row:SetAlpha(1)
         if hostSelect and not bossIndex then row.pick:SetText("|cff888888Excluded from this bet|r") end
         row:Show()
     end
