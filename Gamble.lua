@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.59"
+local ADDON_VERSION = "0.19.60"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1711,7 +1711,17 @@ function Gamble:CreateUI()
     newTab:SetSize(44,52);newTab:SetPoint("TOPRIGHT",f,"TOPLEFT",-8,-80)
     local newIcon=newTab.Icon or newTab:CreateTexture(nil,"ARTWORK");newIcon:SetSize(27,27);newIcon:SetPoint("CENTER",-2,3)
     newIcon:SetTexture("Interface\\Buttons\\UI-GroupLoot-Dice-Up");newIcon:SetVertexColor(1,.82,.15)
-    newTab:SetScript("OnClick", function() Gamble:SelectBettingTab("NEW") end)
+    local function BindSideClick(button,handler)
+        if button.SetCustomOnMouseUpHandler then
+            button:SetScript("OnClick",nil)
+            button:SetCustomOnMouseUpHandler(function(_,mouseButton,upInside)
+                if mouseButton=="LeftButton" and upInside then handler() end
+            end)
+        else
+            button:SetScript("OnClick",handler)
+        end
+    end
+    BindSideClick(newTab,function() Gamble:SelectBettingTab("NEW") end)
     newTab:SetScript("OnEnter",function(button) GameTooltip:SetOwner(button,"ANCHOR_LEFT");GameTooltip:SetText("New Bet",1,.82,0);GameTooltip:AddLine("Open the bet creation page.",1,1,1);GameTooltip:Show() end)
     newTab:SetScript("OnLeave",function() GameTooltip:Hide() end)
     if GambleUIStyle then GambleUIStyle:LeftSideTab(newTab);GambleUIStyle:LeftSideTab(settingsButton) end
@@ -1719,6 +1729,7 @@ function Gamble:CreateUI()
         if button.Icon then button.Icon:Hide() end
         local layer=CreateFrame("Frame",nil,button)
         layer:SetAllPoints(button);layer:SetFrameLevel(button:GetFrameLevel()+5)
+        layer:EnableMouse(false);layer:EnableMouseWheel(false)
         local icon=layer:CreateTexture(nil,"OVERLAY")
         icon:SetSize(27,27);icon:SetPoint("CENTER",0,0)
         if atlas then icon:SetAtlas(texture,false) else icon:SetTexture(texture) end
@@ -2019,7 +2030,7 @@ function Gamble:CreateUI()
         autoPopup:SetChecked(GambleDB.settings.autoWagerPopup ~= false)
     end)
     settings:Hide(); self.settingsFrame = settings
-    settingsButton:SetScript("OnClick", function() if settings:IsShown() then settings:Hide() else settings:Show(); settings:Raise() end end)
+    BindSideClick(settingsButton,function() if settings:IsShown() then settings:Hide() else settings:Show(); settings:Raise() end end)
 
     local invite = CreateFrame("Frame", "GambleWagerInviteFrame", UIParent, "BasicFrameTemplateWithInset")
     invite:SetSize(430, 225); invite:SetPoint("CENTER", UIParent, "CENTER", 0, 120); invite:SetFrameStrata("DIALOG")
