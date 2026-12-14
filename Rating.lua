@@ -32,7 +32,7 @@ function R:ObserveGame(game,mode)
     end
     if game.winner then payouts[game.winner]=total end
     local done=game.status=='PAYOUT' or game.status=='DONE' or game.status=='CLOSED'
-    local cancelled=game.status=='CANCELLED' or game.status=='ABORTED'
+    local cancelled=game.status=='CANCELLED' or game.status=='ABORTED' or game.status=='CLOSED' and not game.winner
     self:Observe(game.id,mode,game.host,bets,done or cancelled,cancelled,payouts,game.testBot or game.testMode,key(game.winner)==me)
 end
 function R:Totals()

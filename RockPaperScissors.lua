@@ -81,7 +81,7 @@ function R:Finish()
     game.status="CLOSED"; returnToOverview(); broadcast()
 end
 function R:SyncSettlement()
-    if host() and game and (game.status=="DONE" or game.status=="CANCELLED") and game.stake>0 and not self:GetPendingPayment() then self:Finish() end
+    if host() and game and (game.status=="CANCELLED" or game.status=="DONE" and game.stake>0) and not self:GetPendingPayment() then self:Finish() end
 end
 broadcast=function(target)
     if not host() then return end
@@ -209,7 +209,20 @@ end
 function R:Cancel()
     if not host() or game.status=="DONE" or game.status=="CANCELLED" or game.status=="CLOSED" then return end
     if trade and not trade.done then printLine("Close the current stake trade before cancelling."); return end
-    if resolve(true) then game.notice="Cancelled. Paid stakes will be refunded."; broadcast() end
+    if resolve(true) then
+        game.notice="Cancelled. Paid stakes will be refunded."
+        if not self:GetPendingPayment() then self:Finish() else broadcast() end
+    end
+end
+function R:RequestCancel()
+    if not game or not host() or (game.status~="LOBBY" and game.status~="RUNNING") then return end
+    if trade and not trade.done then printLine("Close the current stake trade before cancelling.");return end
+    StaticPopupDialogs.GAMBLE_RPS_CANCEL_CONFIRM={
+        text="Cancel and remove this Rock Paper Scissors game? Paid stakes will be refunded.",
+        button1="Yes",button2="No",timeout=0,whileDead=true,hideOnEscape=true,preferredIndex=3,
+        OnAccept=function(_,id) if game and game.id==id then R:Cancel() end end,
+    }
+    StaticPopup_Show("GAMBLE_RPS_CANCEL_CONFIRM",nil,nil,game.id)
 end
 function R:SetMainController(controller) main=controller end
 function R:RefreshWinnerPopup()
@@ -363,7 +376,7 @@ function R:RenderEmbedded(controller,config)
         view.start=button(view.play,"Start",290,-158,function() R:Start() end)
         view.pay=button(view.play,"Pay Stake",0,-192,function() end,true)
         GambleTradeAction:Attach(view.pay,function() if game and game.status=="LOBBY" and own() and not own().paid then return {name=game.host,prepare=function() printLine("Stake: "..game.stake.." copper. Enter gold manually in the trade.") end} end end,printLine)
-        view.cancel=button(view.play,"Cancel",290,-192,function() R:Cancel() end)
+        view.cancel=button(view.play,"Cancel",290,-192,function() R:RequestCancel() end)
         view.cancel:SetText(""); view.cancel:SetSize(28,28)
         local cancelIcon=view.cancel:CreateTexture(nil,"ARTWORK")
         cancelIcon:SetAllPoints(); cancelIcon:SetAtlas("128-RedButton-Delete",false)
