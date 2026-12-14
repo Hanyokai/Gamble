@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.57"
+local ADDON_VERSION = "0.19.58"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1674,6 +1674,14 @@ function Gamble:CreateUI()
     f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing); f:Hide()
     f.TitleText:SetText("Gypsy Gamble - Betting Office")
     self.frame = f
+    -- Keep the title draggable above every creation/detail overlay.
+    local dragHandle=CreateFrame("Frame",nil,f)
+    dragHandle:SetPoint("TOPLEFT",8,-2);dragHandle:SetPoint("TOPRIGHT",-30,-2);dragHandle:SetHeight(22)
+    dragHandle:SetFrameLevel(f:GetFrameLevel()+100)
+    dragHandle:EnableMouse(true);dragHandle:RegisterForDrag("LeftButton")
+    dragHandle:SetScript("OnDragStart",function() f:StartMoving() end)
+    dragHandle:SetScript("OnDragStop",function() f:StopMovingOrSizing() end)
+    self.dragHandle=dragHandle
     if GambleUIStyle then GambleUIStyle:Window(f) end
     f:HookScript("OnHide", function() Gamble:CloseAuxiliaryWindows() end)
 
@@ -1689,7 +1697,7 @@ function Gamble:CreateUI()
     settingsButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
     self.settingsButton = settingsButton
 
-    settingsButton:SetPoint("TOPRIGHT",f,"TOPLEFT",0,-134)
+    settingsButton:SetPoint("TOPRIGHT",f,"TOPLEFT",-8,-134)
 
     local function MakeBettingTab(text)
         local tab = CreateFrame("Button", nil, f, "BackdropTemplate")
@@ -1700,7 +1708,7 @@ function Gamble:CreateUI()
     end
     local newTab = CreateFrame("Button",nil,f,"LargeSideTabButtonTemplate")
     if newTab.SetFillToInterior then newTab:SetFillToInterior(true) end
-    newTab:SetSize(44,52);newTab:SetPoint("TOPRIGHT",f,"TOPLEFT",0,-80)
+    newTab:SetSize(44,52);newTab:SetPoint("TOPRIGHT",f,"TOPLEFT",-8,-80)
     local newIcon=newTab.Icon or newTab:CreateTexture(nil,"ARTWORK");newIcon:SetSize(27,27);newIcon:SetPoint("CENTER",-2,3)
     newIcon:SetTexture("Interface\\Buttons\\UI-GroupLoot-Dice-Up");newIcon:SetVertexColor(1,.82,.15)
     local plus=newTab:CreateFontString(nil,"OVERLAY","GameFontNormalLarge");plus:SetPoint("BOTTOMRIGHT",-5,5);plus:SetText("+");plus:SetTextColor(1,.82,.1)
