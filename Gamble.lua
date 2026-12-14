@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.72"
+local ADDON_VERSION = "0.19.74"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1801,7 +1801,7 @@ function Gamble:CreateUI()
     hint:SetPoint("TOPLEFT", 18, -198); hint:SetText("Choose a prediction (nearby players only):"); self.rosterHint = hint
 
     local previousBoss = MakeButton(f, 82, 22, "Back")
-    previousBoss:SetPoint("TOPRIGHT", -108, -190)
+    previousBoss:SetPoint("TOPRIGHT", -112, -190)
     previousBoss:SetScript("OnClick", function()
         state.seriesStep = max(1, state.seriesStep - 1)
         local pick = state.seriesPicks[state.seriesStep]; state.selectedGUID = pick and pick.guid or nil; state.selectedName = pick and pick.name or nil
@@ -1810,7 +1810,7 @@ function Gamble:CreateUI()
     previousBoss:Hide(); self.previousBossButton = previousBoss
 
     local nextBoss = MakeButton(f, 82, 22, "Next")
-    nextBoss:SetPoint("TOPRIGHT", -18, -190)
+    nextBoss:SetPoint("TOPRIGHT", -22, -190)
     nextBoss:SetScript("OnClick", function()
         local bosses = state.active and IsBossSeries(state.active.mode) and state.active.bosses or state.bosses
         state.seriesStep = math.min(#bosses, state.seriesStep + 1)
@@ -1826,7 +1826,7 @@ function Gamble:CreateUI()
     navigationBackground:Hide();self.seriesNavigationBackground=navigationBackground
 
     local scroll = CreateFrame("ScrollFrame", nil, f)
-    scroll:SetPoint("TOPLEFT", 16, -216); scroll:SetSize(475, 149); self.rosterScroll = scroll
+    scroll:SetPoint("TOPLEFT", 16, -219); scroll:SetSize(475, 146); self.rosterScroll = scroll
     local content = CreateFrame("Frame", nil, scroll); content:SetSize(450, 1); scroll:SetScrollChild(content)
     self.rosterContent, self.rosterButtons = content, {}
     if GambleUIStyle then GambleUIStyle:ScrollList(scroll,content) end
@@ -2375,7 +2375,7 @@ function Gamble:RefreshItemBossPicker()
         if self.status then self.status:SetJustifyH("LEFT") end
         if self.itemBossStrip then self.itemBossStrip:Hide() end
         if self.itemLootFrame then self.itemLootFrame:Hide() end
-        self.rosterScroll:SetParent(self.frame); self.rosterScroll:ClearAllPoints(); self.rosterScroll:SetPoint("TOPLEFT",16,-216); self.rosterScroll:SetSize(475,149)
+        self.rosterScroll:SetParent(self.frame); self.rosterScroll:ClearAllPoints(); self.rosterScroll:SetPoint("TOPLEFT",16,-219); self.rosterScroll:SetSize(475,146)
         return
     end
     self.rulesText:Hide(); self.bossDropdown:Hide(); self.rosterHint:Hide()
@@ -2866,10 +2866,10 @@ function Gamble:RefreshSeriesPopup()
     for index, boss in ipairs(bosses or {}) do
         local row = self.seriesPopupRows[index]
         if not row then
-            row = CreateFrame("Button", nil, self.seriesPopupContent)
+            row = CreateFrame("Button", nil, self.seriesPopupContent,"BackdropTemplate")
+            row:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=8,insets={left=2,right=2,top=2,bottom=2}})
             row:EnableMouseWheel(true);row:SetScript("OnMouseWheel",self.seriesPopupContent:GetParent().gambleWheel)
             row:SetSize(306, 36); row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-            row.bg = row:CreateTexture(nil, "BACKGROUND"); row.bg:SetAllPoints(); row.bg:SetColorTexture(.08, .08, .08, .86)
             row.boss = row:CreateFontString(nil, "OVERLAY", "GameFontNormal"); row.boss:SetPoint("TOPLEFT", 8, -5); row.boss:SetPoint("TOPRIGHT", -8, -5); row.boss:SetJustifyH("LEFT")
             row.pick = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); row.pick:SetPoint("TOPLEFT", 8, -21); row.pick:SetPoint("TOPRIGHT", -8, -21); row.pick:SetJustifyH("LEFT")
             row.actual = row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
@@ -2921,9 +2921,11 @@ function Gamble:RefreshSeriesPopup()
         end
         local current=bossIndex and bossIndex==state.seriesStep
         if bossIndex then
-            row.bg:SetColorTexture(current and .035 or .018,current and .105 or .085,current and .14 or .135,1)
+            row:SetBackdropColor(current and .035 or .018,current and .105 or .085,current and .14 or .135,1)
+            row:SetBackdropBorderColor(.04,.12,.17,1)
         else
-            row.bg:SetColorTexture(.04,.04,.04,1)
+            row:SetBackdropColor(.04,.04,.04,1)
+            row:SetBackdropBorderColor(.065,.065,.065,1)
         end
         local highlight=row:GetHighlightTexture();if highlight then highlight:SetAlpha(bossIndex and .15 or 0) end
         row:SetAlpha(1)
@@ -3368,7 +3370,7 @@ function Gamble:Refresh()
             if boss then
                 if not self.seriesSelectedFace then
                     local portrait=CreateFrame("Frame",nil,self.frame)
-                    portrait:SetSize(60,60);portrait:SetPoint("TOPLEFT",18,-125)
+                    portrait:SetSize(60,60);portrait:SetPoint("TOPLEFT",18,-120)
                     self.seriesSelectedPortrait=portrait
                     local face=portrait:CreateTexture(nil,"ARTWORK")
                     face:SetSize(60,60);face:SetPoint("CENTER")
