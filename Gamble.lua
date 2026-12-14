@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.64"
+local ADDON_VERSION = "0.19.65"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2624,6 +2624,7 @@ function Gamble:RefreshRoster()
             if optionMode then
                 state.selectedGUID, state.selectedName = "OPT:" .. button.member.key, button.member.label
             elseif itemMode then
+                if state.active and (state.active.result or state.active.locked or state.active.awaitingStart==false) then return end
                 local item = button.member
                 GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
                 local hyperlink = item and item.link
@@ -2946,6 +2947,9 @@ function Gamble:ShowWagerDetails(wager)
     if wager.don and GambleDON and GambleDON.ShowDetails then GambleDON:ShowDetails(); return end
     self.uiTab = "DETAIL"; self.detailWagerID = wager.id; state.active = wager
     local own = OwnBet(wager)
+    state.selectedType=wager.mode
+    state.selectedGUID=own and own.targetGUID or nil
+    state.selectedName=own and own.targetName or nil
     SetMoneyBoxes(own and own.stake or wager.minimum)
     if not SamePlayer(wager.host, PlayerName()) then Send("BET_READY_GET", wager.id) end
     wipe(state.seriesPicks); state.seriesStep = 1
