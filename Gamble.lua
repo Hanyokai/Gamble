@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.46"
+local ADDON_VERSION = "0.19.48"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1872,9 +1872,28 @@ function Gamble:CreateUI()
 
     local runningTitle = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     runningTitle:SetPoint("TOP", 0, -112); runningTitle:SetJustifyH("CENTER"); runningTitle:SetText("Active Bets")
-    local runningScroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+    local nativeScroll=ScrollUtil and ScrollUtil.InitScrollFrameWithScrollBar
+    local runningTemplate
+    if not nativeScroll then runningTemplate="UIPanelScrollFrameTemplate" end
+    local runningScroll = CreateFrame("ScrollFrame", nil, f, runningTemplate)
     runningScroll:SetPoint("TOPLEFT", 18, -112); runningScroll:SetPoint("BOTTOMRIGHT", -38, 54)
     local runningContent = CreateFrame("Frame", nil, runningScroll); runningContent:SetSize(450, 1); runningScroll:SetScrollChild(runningContent)
+    if nativeScroll then
+        local bar=CreateFrame("EventFrame",nil,f,"MinimalScrollBar")
+        bar:SetPoint("TOPLEFT",runningScroll,"TOPRIGHT",8,-2)
+        bar:SetPoint("BOTTOMLEFT",runningScroll,"BOTTOMRIGHT",8,2)
+        ScrollUtil.InitScrollFrameWithScrollBar(runningScroll,bar)
+        if runningScroll.SetPanExtent then runningScroll:SetPanExtent(40) end
+        runningScroll:HookScript("OnShow",function() bar:Show() end)
+        runningScroll:HookScript("OnHide",function() bar:Hide() end)
+        self.runningScrollBar=bar
+    end
+    self.runningWheel=function(_,delta)
+        local range=max(0,runningContent:GetHeight()-runningScroll:GetHeight())
+        runningScroll:SetVerticalScroll(max(0,math.min(range,runningScroll:GetVerticalScroll()-delta*40)))
+    end
+    runningScroll:EnableMouseWheel(true);runningScroll:SetScript("OnMouseWheel",self.runningWheel)
+    runningContent:EnableMouseWheel(true);runningContent:SetScript("OnMouseWheel",self.runningWheel)
     runningTitle:Hide(); runningScroll:Hide()
     self.runningTitle, self.runningScroll, self.runningContent, self.runningCards = runningTitle, runningScroll, runningContent, {}
 
@@ -2906,6 +2925,7 @@ function Gamble:RefreshRunningCards(wagers)
         local card = self.emptyRunningCard
         if not card then
             card = CreateFrame("Frame", nil, self.runningContent, "BackdropTemplate")
+            card:EnableMouseWheel(true);card:SetScript("OnMouseWheel",self.runningWheel)
             card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12 })
             card.text = card:CreateFontString(nil, "OVERLAY", "GameFontDisable")
             card.text:SetPoint("CENTER")
@@ -2920,6 +2940,7 @@ function Gamble:RefreshRunningCards(wagers)
         local card = self.runningCards[index]
         if not card then
             card = CreateFrame("Button", nil, self.runningContent, "BackdropTemplate")
+            card:EnableMouseWheel(true);card:SetScript("OnMouseWheel",self.runningWheel)
             card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
             card:SetBackdropColor(.04,.04,.04,1);card:SetBackdropBorderColor(.16,.16,.16,1)
             card.title = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); card.title:SetPoint("TOPLEFT", 14, -12); card.title:SetPoint("TOPRIGHT", -14, -12); card.title:SetJustifyH("CENTER");card.title:SetWordWrap(false)

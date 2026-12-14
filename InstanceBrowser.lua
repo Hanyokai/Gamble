@@ -22,7 +22,9 @@ function B:Render(main,kind,selected,open,progress)
         f.hint=f:CreateFontString(nil,'OVERLAY','GameFontHighlightSmall')
         f.hint:SetPoint('TOPLEFT',20,-174);f.hint:SetPoint('TOPRIGHT',-22,-174);f.hint:SetJustifyH('LEFT')
         local nativeScroll=ScrollUtil and ScrollUtil.InitScrollFrameWithScrollBar
-        f.scroll=CreateFrame('ScrollFrame',nil,f,nativeScroll and nil or 'UIPanelScrollFrameTemplate')
+        local scrollTemplate
+        if not nativeScroll then scrollTemplate='UIPanelScrollFrameTemplate' end
+        f.scroll=CreateFrame('ScrollFrame',nil,f,scrollTemplate)
         f.scroll:SetPoint('TOPLEFT',18,-198);f.scroll:SetPoint('BOTTOMRIGHT',-38,64)
         f.content=CreateFrame('Frame',nil,f.scroll);f.content:SetSize(450,1);f.scroll:SetScrollChild(f.content)
         if nativeScroll then
