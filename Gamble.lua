@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.61"
+local ADDON_VERSION = "0.19.62"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2426,15 +2426,20 @@ function Gamble:RefreshItemBossPicker()
             b.name=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); b.name:SetPoint("TOPLEFT",0,-66); b.name:SetPoint("TOPRIGHT",0,-66); b.name:SetWordWrap(false)
             b.down=b:CreateFontString(nil,"OVERLAY","GameFontNormalSmall");b.down:SetPoint("CENTER",b.face,"BOTTOM",0,4);b.down:SetText("DOWN");b.down:SetTextColor(1,.2,.2)
             b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
-            b:SetScript("OnEnter",function(self) GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetText(self.boss.name); GameTooltip:AddLine("Click to view drops",1,1,1); GameTooltip:Show() end)
+            b:SetScript("OnEnter",function(self)
+                if self.singleBoss then return end
+                GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetText(self.boss.name); GameTooltip:AddLine("Click to view drops",1,1,1); GameTooltip:Show()
+            end)
             b:SetScript("OnLeave",function() GameTooltip:Hide() end)
             b:SetScript("OnClick",function(self)
+                GameTooltip:Hide()
                 state.selectedBoss=self.boss; state.selectedGUID,state.selectedName=nil,nil
                 LoadBossLoot(self.boss); Gamble:Refresh()
             end)
             self.itemBossButtons[index]=b
         end
         local columnWidth=stripWidth/6
+        b.singleBoss=singleBoss
         b.boss=boss;b:SetSize(singleBoss and 300 or 54,78);b:ClearAllPoints();b:SetPoint("TOPLEFT",singleBoss and (stripWidth-300)/2 or ((index-1)%6)*columnWidth+(columnWidth-54)/2,-floor((index-1)/6)*84);b.name:SetText(boss.name);b.name:SetJustifyH("CENTER")
         if GambleBossPortraits and GambleBossPortraits.DecorateRare then GambleBossPortraits:DecorateRare(b,b.face,GambleData.IsRareBoss(boss)) end
         b.down:SetShown(boss.defeated and true or false)
@@ -2452,7 +2457,10 @@ function Gamble:RefreshItemBossPicker()
         b.name:SetTextColor(selected and 1 or .8,selected and .82 or .8,selected and 0 or .8)
         b:SetEnabled(editable); b:SetAlpha(boss.defeated and .6 or 1)
         b:UnlockHighlight()
-        b:SetHighlightTexture(singleBoss and "" or "Interface\\Buttons\\ButtonHilight-Square","ADD")
+        b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
+        local bossHighlight=b:GetHighlightTexture()
+        if bossHighlight then bossHighlight:SetAlpha(singleBoss and 0 or 1) end
+        if singleBoss and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
         b:Show()
     end
     local viewportHeight=singleBoss and 96 or 166
