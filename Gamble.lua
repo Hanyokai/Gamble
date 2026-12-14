@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.81"
+local ADDON_VERSION = "0.19.82"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -3246,6 +3246,34 @@ function Gamble:RefreshBettingNavigation()
     return runningView
 end
 
+function Gamble:RefreshLMSBossHeader(a)
+    if not a or a.mode~="LAST_MAN_STANDING" or a.result then return end
+    local name=a.bossName
+    if (not name or name=="") and state.selectedBoss then name=state.selectedBoss.name end
+    if not name or name=="" then return end
+    local boss
+    for _,entry in ipairs(BOSS_FALLBACKS[ResolveInstanceDataName(a.instanceName or "")] or state.bosses) do if entry.name==name then boss=entry;break end end
+    boss=boss or {name=name,encounterID=a.bossEncounterID}
+    if not self.seriesSelectedFace then
+        local portrait=CreateFrame("Frame",nil,self.frame)
+        portrait:SetSize(66,66);portrait:SetPoint("TOPLEFT",18,-115)
+        self.seriesSelectedPortrait=portrait
+        local face=portrait:CreateTexture(nil,"ARTWORK");face:SetSize(66,66);face:SetPoint("CENTER")
+        if portrait.CreateMaskTexture then
+            local mask=portrait:CreateMaskTexture();mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask");mask:SetAllPoints(face);face:AddMaskTexture(mask)
+        end
+        self.seriesSelectedFace=face
+    end
+    self.seriesSelectedPortrait:Show();self.seriesSelectedFace:Show()
+    if GambleBossPortraits then
+        GambleBossPortraits:Set(self.seriesSelectedFace,{name=boss.name,npcID=boss.npcID,instanceName=a.instanceName})
+        GambleBossPortraits:DecorateRare(self.seriesSelectedPortrait,self.seriesSelectedFace,GambleData.IsRareBoss(boss))
+        self.seriesSelectedPortrait.rareDragon:SetSize(92.4,92.4)
+    end
+    self.status:ClearAllPoints();self.status:SetPoint("TOPLEFT",92,-143);self.status:SetPoint("TOPRIGHT",-18,-143);self.status:SetJustifyH("LEFT")
+    self.status:SetText(boss.name.."\nStake: "..Money(a.minimum))
+end
+
 function Gamble:Refresh()
     self:RecordRating()
     if GambleInstanceBrowser then GambleInstanceBrowser:Hide(self) end
@@ -3467,12 +3495,8 @@ function Gamble:Refresh()
         else self.status:SetText(WagerLabel(a) .. (a.mode=="ITEM_DROP" and "\nMinimum " or " · " .. (a.context ~= "" and (a.context .. " · ") or "") .. "Minimum ") .. Money(a.minimum)) end
         local pendingNames = PendingPaymentNames(a)
         if #pendingNames > 0 then self.status:SetText("Awaiting payment from: " .. table.concat((function() local names = {}; for _, name in ipairs(pendingNames) do names[#names + 1] = DisplayName(name) end; return names end)(), ", ")) end
-        if a.mode=="BOSS_DAMAGE_SERIES" or a.mode=="LAST_MAN_STANDING" then
-            local boss=a.mode=="BOSS_DAMAGE_SERIES" and a.bosses[state.seriesStep] or nil
-            if a.mode=="LAST_MAN_STANDING" and a.bossName and a.bossName~="" then
-                for _,entry in ipairs(BOSS_FALLBACKS[ResolveInstanceDataName(a.instanceName or "")] or state.bosses) do if entry.name==a.bossName then boss=entry;break end end
-                boss=boss or {name=a.bossName,encounterID=a.bossEncounterID}
-            end
+        if a.mode=="BOSS_DAMAGE_SERIES" then
+            local boss=a.bosses[state.seriesStep]
             if boss then
                 if not self.seriesSelectedFace then
                     local portrait=CreateFrame("Frame",nil,self.frame)
@@ -3495,7 +3519,7 @@ function Gamble:Refresh()
                 end
                 self.seriesSelectedFace:Show()
                 self.status:ClearAllPoints();self.status:SetPoint("TOPLEFT",92,-143);self.status:SetPoint("TOPRIGHT",-18,-143);self.status:SetJustifyH("LEFT")
-                self.status:SetText(boss.name.."\n"..(a.mode=="LAST_MAN_STANDING" and ("Stake: "..Money(a.minimum)) or "Choose the player rankings for this boss."))
+                self.status:SetText(boss.name.."\nChoose the player rankings for this boss.")
             end
         end
         local enteredStake = CurrentStake()
@@ -3653,6 +3677,7 @@ function Gamble:Refresh()
             lines[#lines+1]=(a.bosses[index] and a.bosses[index].name or "Damage Race")..": "..table.concat(places," / ")
         end
     end
+    self:RefreshLMSBossHeader(a)
     local detailsOutput = table.concat(lines, "\n")
     self.betsText:SetText(detailsOutput)
     self:RefreshDetailsPopup(a, detailsOutput)
