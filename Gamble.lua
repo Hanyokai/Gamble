@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.74"
+local ADDON_VERSION = "0.19.75"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -3370,10 +3370,10 @@ function Gamble:Refresh()
             if boss then
                 if not self.seriesSelectedFace then
                     local portrait=CreateFrame("Frame",nil,self.frame)
-                    portrait:SetSize(60,60);portrait:SetPoint("TOPLEFT",18,-120)
+                    portrait:SetSize(66,66);portrait:SetPoint("TOPLEFT",18,-115)
                     self.seriesSelectedPortrait=portrait
                     local face=portrait:CreateTexture(nil,"ARTWORK")
-                    face:SetSize(60,60);face:SetPoint("CENTER")
+                    face:SetSize(66,66);face:SetPoint("CENTER")
                     if self.frame.CreateMaskTexture then
                         local mask=self.frame:CreateMaskTexture();mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask");mask:SetAllPoints(face);face:AddMaskTexture(mask)
                     end
@@ -3384,7 +3384,7 @@ function Gamble:Refresh()
                     self.seriesSelectedPortrait:Show()
                     if GambleBossPortraits and GambleBossPortraits.DecorateRare then
                         GambleBossPortraits:DecorateRare(self.seriesSelectedPortrait,self.seriesSelectedFace,GambleData.IsRareBoss(boss))
-                        self.seriesSelectedPortrait.rareDragon:SetSize(84,84)
+                        self.seriesSelectedPortrait.rareDragon:SetSize(92.4,92.4)
                     end
                 end
                 self.seriesSelectedFace:Show()
