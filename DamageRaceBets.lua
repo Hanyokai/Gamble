@@ -1,6 +1,23 @@
 -- Shared Top-3 rules and Boss Damage Series. Host alone reads damage data.
 GambleDamageBets = { drafts = {}, jobs = {} }
 local B = GambleDamageBets
+function B:RemapBossPicks(oldBosses,newBosses,picks)
+    local byName,result={},{}
+    for i,boss in ipairs(oldBosses or {}) do byName[boss.name]=(picks or {})[i] end
+    for i,boss in ipairs(newBosses or {}) do result[i]=byName[boss.name] end
+    return result
+end
+function B:ReplaceBossList(a,bosses,localPicks)
+    local old=a.bosses or {}
+    local changed=#old~=#bosses
+    for i,boss in ipairs(bosses) do if not old[i] or old[i].name~=boss.name then changed=true end end
+    if not changed then a.bosses=bosses;return localPicks or {} end
+    for _,bet in pairs(a.bets or {}) do bet.picks=self:RemapBossPicks(old,bosses,bet.picks) end
+    local picks=self:RemapBossPicks(old,bosses,localPicks)
+    a.bosses=bosses;a.readyStatus={}
+    self.drafts={};self.slot=1
+    return picks
+end
 local bossTargetUnits={"target"}
 for i=1,4 do bossTargetUnits[#bossTargetUnits+1]="party"..i.."target" end
 for i=1,40 do bossTargetUnits[#bossTargetUnits+1]="raid"..i.."target" end

@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.65"
+local ADDON_VERSION = "0.19.67"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2561,11 +2561,17 @@ function Gamble:RefreshRoster()
             b.itemLocked = nil; b:Enable(); b:SetScript("OnEnter", nil); b:SetScript("OnLeave", nil)
         elseif itemMode then
             local key = "ITEM:" .. member.id; local locked = false
-            local selected = state.selectedGUID == key
+            local selectedID=tonumber(tostring(state.selectedGUID or ""):match("^ITEM:(%d+)$"))
+            if not selectedID and state.active then
+                local own=OwnBet(state.active)
+                selectedID=own and (tonumber(own.targetItemID) or tonumber(tostring(own.targetGUID or ""):match("^ITEM:(%d+)$")))
+            end
+            local selected = selectedID==tonumber(member.id)
             if state.active then for _, bet in pairs(state.active.bets) do if bet.targetItemID == member.id and not SamePlayer(bet.bettor, PlayerName()) then locked = true end end end
             self:LayoutLootRow(b,member,locked)
             b.meta:SetText("")
-            b.classBar:Hide(); b.selection:SetShown(selected)
+            b.classBar:Hide();b.selection:SetText("|cff33ff33SELECTED|r"); b.selection:SetShown(selected)
+            if b.gambleStyleBorder then b.gambleStyleBorder.UpdateStyle() end
             b:SetBackdropColor(selected and .24 or .035, selected and .18 or .035, selected and .035 or .035, selected and .96 or .82)
             b:SetBackdropBorderColor(selected and 1 or .28, selected and .72 or .28, selected and .08 or .28, selected and 1 or .75)
             b.itemLocked = locked
@@ -2810,9 +2816,30 @@ function Gamble:RefreshSeriesSummary(show, bosses)
     self.betsText:SetText("")
 end
 
+function Gamble:ToggleSeriesBoss(name,included)
+    local a=state.active
+    if not a or a.mode~="BOSS_DAMAGE_SERIES" or not SamePlayer(a.host,PlayerName()) or a.awaitingStart==false or a.locked or a.result then return end
+    a.rankBossExcluded=a.rankBossExcluded or {}
+    a.rankBossExcluded[name]=not included or nil
+    local bosses={}
+    for _,boss in ipairs(a.rankBossPool or a.bosses) do if not a.rankBossExcluded[boss.name] then bosses[#bosses+1]=boss end end
+    if #bosses==0 then a.rankBossExcluded[name]=nil;Print("Select at least one boss.");self:Refresh();return end
+    state.seriesPicks=GambleDamageBets:ReplaceBossList(a,bosses,state.seriesPicks)
+    state.seriesStep=1;state.selectedGUID=nil;state.selectedName=nil
+    self:SendRankBossList(a);SaveSession();self:Refresh()
+end
+
 function Gamble:RefreshSeriesPopup()
     if not self.seriesPopup or not self.seriesPopup:IsShown() then return end
     local bosses = state.active and IsBossSeries(state.active.mode) and state.active.bosses or state.bosses
+    local a=state.active
+    local hostSelect=a and a.mode=="BOSS_DAMAGE_SERIES" and SamePlayer(a.host,PlayerName()) and a.awaitingStart~=false and not a.locked and not a.result
+    local activeIndices={}
+    for i,boss in ipairs(bosses or {}) do activeIndices[boss.name]=i end
+    if hostSelect then
+        if not a.rankBossPool then a.rankBossPool={};for i,boss in ipairs(bosses) do a.rankBossPool[i]=boss end end
+        bosses=a.rankBossPool
+    end
     local showResults=state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and state.active.result
     local rowHeight=showResults and 58 or 40
     for _, row in ipairs(self.seriesPopupRows) do row:Hide() end
@@ -2831,7 +2858,12 @@ function Gamble:RefreshSeriesPopup()
             row.rareIcon:SetSize(28, 28); row.rareIcon:SetPoint("LEFT", 2, 0)
             row.rareIcon:SetAtlas("ui-hud-unitframe-target-portraiton-boss-rare-silver")
             row.face=row:CreateTexture(nil,"ARTWORK");row.face:SetSize(28,28);row.face:SetPoint("LEFT",2,0)
+            row.include=CreateFrame("CheckButton",nil,row,"UICheckButtonTemplate")
+            row.include:SetSize(22,22);row.include:SetPoint("RIGHT",-2,0)
+            row.include:EnableMouseWheel(true);row.include:SetScript("OnMouseWheel",self.seriesPopupContent:GetParent().gambleWheel)
+            row.include:SetScript("OnClick",function(button) Gamble:ToggleSeriesBoss(row.bossName,button:GetChecked()) end)
             row:SetScript("OnClick", function(button)
+                if not button.bossIndex then return end
                 state.seriesStep = button.bossIndex
                 local selected = state.seriesPicks[state.seriesStep]
                 state.selectedGUID = selected and selected.guid or nil; state.selectedName = selected and selected.name or nil
@@ -2840,19 +2872,21 @@ function Gamble:RefreshSeriesPopup()
             end)
             self.seriesPopupRows[index] = row
         end
-        local pick = state.seriesPicks[index]
-        local down = state.active and state.active.seriesResults[index]
-        local running = state.active and state.active.currentSeriesBoss == index
+        local bossIndex=activeIndices[boss.name]
+        row.bossName=boss.name;row.include:SetShown(hostSelect and true or false);row.include:SetChecked(bossIndex~=nil)
+        local pick = bossIndex and state.seriesPicks[bossIndex]
+        local down = bossIndex and state.active and state.active.seriesResults[bossIndex]
+        local running = bossIndex and state.active and state.active.currentSeriesBoss == bossIndex
         local locked = down or running
-        row.bossIndex, row.locked = index, locked and true or false
+        row.bossIndex, row.locked = bossIndex, locked and true or false
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -((index - 1) * rowHeight)); row:SetHeight(rowHeight-4)
         row.actual:SetShown(not not showResults)
         if showResults then row.actual:SetText(GambleDamageBets:BossResultText(state.active,index)) end
         local rare = GambleData.IsRareBoss(boss)
         row.rareIcon:SetShown(rare)
         if GambleBossPortraits then GambleBossPortraits:Set(row.face,{name=boss.name,npcID=boss.npcID,instanceName=state.active and state.active.instanceName or state.preselectedInstance}) end
-        row.boss:ClearAllPoints(); row.boss:SetPoint("TOPLEFT", 36, -5); row.boss:SetPoint("TOPRIGHT", -8, -5)
-        row.pick:ClearAllPoints(); row.pick:SetPoint("TOPLEFT", 36, -21); row.pick:SetPoint("TOPRIGHT", -8, -21)
+        row.boss:ClearAllPoints(); row.boss:SetPoint("TOPLEFT", 36, -5); row.boss:SetPoint("TOPRIGHT", hostSelect and -26 or -8, -5)
+        row.pick:ClearAllPoints(); row.pick:SetPoint("TOPLEFT", 36, -21); row.pick:SetPoint("TOPRIGHT", hostSelect and -26 or -8, -21)
         local unavailableLabel=state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and " |cffff5555[DAMAGE UNAVAILABLE]|r" or " |cffaaaaaa[SKIPPED]|r"
         row.boss:SetText(index .. ". " .. boss.name .. (rare and " |cffaaaaaa[OPTIONAL RARE]|r" or "") .. (down and (down.name == "Not scored" and unavailableLabel or " |cffff3333[DOWN]|r") or (running and " |cffffd100[RUNNING]|r" or "")))
         row.pick:SetText("Your prediction: " .. (pick and ClassColoredName(pick.guid, pick.name) or "|cffff5555not selected|r"))
@@ -2861,11 +2895,12 @@ function Gamble:RefreshSeriesPopup()
             for place,guid in ipairs(GambleDamageBets:Decode(pick.guid)) do
                 local member = (state.active.snapshot or {})[guid] or FindRosterByGUID(guid)
                 local name=DisplayName(member and member.name or "Unknown player")
-                names[#names+1]=place..". "..GambleDamageBets:PredictionName(state.active,index,place,guid,name)
+                names[#names+1]=place..". "..GambleDamageBets:PredictionName(state.active,bossIndex,place,guid,name)
             end
             row.pick:SetText(#names>0 and table.concat(names," / ") or "|cffff5555No prediction – choose before the pull|r")
         end
         row.bg:SetColorTexture(index == state.seriesStep and .22 or .08, index == state.seriesStep and .17 or .08, .04, .9)
+        if hostSelect and not bossIndex then row.pick:SetText("|cff888888Excluded from this bet|r") end
         row:Show()
     end
     self.seriesPopupContent:SetHeight(max(1, #(bosses or {}) * rowHeight))
@@ -2949,6 +2984,7 @@ function Gamble:ShowWagerDetails(wager)
     local own = OwnBet(wager)
     state.selectedType=wager.mode
     state.selectedGUID=own and own.targetGUID or nil
+    if wager.mode=="ITEM_DROP" and own and own.targetItemID then state.selectedGUID="ITEM:"..own.targetItemID end
     state.selectedName=own and own.targetName or nil
     SetMoneyBoxes(own and own.stake or wager.minimum)
     if not SamePlayer(wager.host, PlayerName()) then Send("BET_READY_GET", wager.id) end
@@ -4030,7 +4066,10 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         elseif command=="RANK_LIST_END" and a.rankIncomingBosses then
             local list=a.rankIncomingBosses
             for i=1,list.count do if not list.rows[i] then return end end
-            a.bosses=list.rows; a.rankIncomingBosses=nil
+            if a.awaitingStart==false or a.locked then a.rankIncomingBosses=nil;return end
+            local remapped=GambleDamageBets:ReplaceBossList(a,list.rows,state.active==a and state.seriesPicks or nil)
+            if state.active==a then state.seriesPicks=remapped;state.seriesStep=1;state.selectedGUID=nil;state.selectedName=nil end
+            a.rankIncomingBosses=nil
         elseif command=="RANK_LOCK" and a.mode=="BOSS_DAMAGE_SERIES" then
             local index=tonumber(p[3]); if not index or not a.bosses[index] then return end
             a.locked=true; a.currentSeriesBoss=index; GambleDamageBets:LockBossPick(a,index)
