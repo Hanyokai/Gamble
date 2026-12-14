@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.70"
+local ADDON_VERSION = "0.19.71"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -3146,6 +3146,10 @@ function Gamble:Refresh()
     if self.itemLootFrame then self.itemLootFrame:Hide() end
     GambleDamageBets.main=self
     if not self.frame then return end
+    if self.seriesSelectedFace then self.seriesSelectedFace:Hide() end
+    if self.status then
+        self.status:ClearAllPoints();self.status:SetPoint("TOPLEFT",18,-171);self.status:SetPoint("TOPRIGHT",-18,-171)
+    end
     if GambleUIStyle then GambleUIStyle:SetBetActive(self.actionButton,false) end
     if self.finishSeriesButton then self.finishSeriesButton:Hide() end
     if GambleRPS then GambleRPS:SyncSettlement() end
@@ -3350,6 +3354,23 @@ function Gamble:Refresh()
         else self.status:SetText(WagerLabel(a) .. (a.mode=="ITEM_DROP" and "\nMinimum " or " · " .. (a.context ~= "" and (a.context .. " · ") or "") .. "Minimum ") .. Money(a.minimum)) end
         local pendingNames = PendingPaymentNames(a)
         if #pendingNames > 0 then self.status:SetText("Awaiting payment from: " .. table.concat((function() local names = {}; for _, name in ipairs(pendingNames) do names[#names + 1] = DisplayName(name) end; return names end)(), ", ")) end
+        if a.mode=="BOSS_DAMAGE_SERIES" then
+            local boss=a.bosses[state.seriesStep]
+            if boss then
+                if not self.seriesSelectedFace then
+                    local face=self.frame:CreateTexture(nil,"ARTWORK")
+                    face:SetSize(30,30);face:SetPoint("TOPLEFT",18,-163)
+                    if self.frame.CreateMaskTexture then
+                        local mask=self.frame:CreateMaskTexture();mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask");mask:SetAllPoints(face);face:AddMaskTexture(mask)
+                    end
+                    self.seriesSelectedFace=face
+                end
+                if GambleBossPortraits then GambleBossPortraits:Set(self.seriesSelectedFace,{name=boss.name,npcID=boss.npcID,instanceName=a.instanceName}) end
+                self.seriesSelectedFace:Show()
+                self.status:ClearAllPoints();self.status:SetPoint("TOPLEFT",56,-163);self.status:SetPoint("TOPRIGHT",-18,-163);self.status:SetJustifyH("LEFT")
+                self.status:SetText(boss.name.."\nChoose the player rankings for this boss.")
+            end
+        end
         local enteredStake = CurrentStake()
         local ownBet = OwnBet(a)
         if SamePlayer(a.host, PlayerName()) then
