@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.20.03"
+local ADDON_VERSION = "0.20.04"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1678,7 +1678,7 @@ function Gamble:StartReadyBet(a, automatic)
     if automatic and not self:CanStartBet(a) then return end
     if a.mode=="BOSS_DAMAGE_SERIES" and not self:CanStartBet(a) then return end
     if not GambleReadyCheck or GambleReadyCheck:CountReady(a,SamePlayer)<2 then return end
-    if a.mode=="BOSS_DAMAGE_SERIES" then
+    if a.mode=="BOSS_DAMAGE_SERIES" and not a.testMode then
         if GambleDamageRace:InCombat() then
             if not a.rankStartCombatWarning then Print("Start Boss Damage Series outside group combat."); a.rankStartCombatWarning=true end
             return
@@ -1700,7 +1700,7 @@ function Gamble:StartReadyBet(a, automatic)
     for name,status in pairs(a.paymentStatus or {}) do if status~="PAID" then a.paymentStatus[name]=nil end end
     if a.mode=="DAMAGE_RACE" then self:StartDamageRace(); return end
     a.awaitingStart=false; Send("BET_START",a.id); SaveSession()
-    if a.mode=="BOSS_DAMAGE_SERIES" then GambleDamageBets:ScanBossTargets(self) end
+    if a.mode=="BOSS_DAMAGE_SERIES" and not a.testMode then GambleDamageBets:ScanBossTargets(self) end
 end
 function Gamble:StartDamageRace()
     local a = state.active
@@ -2263,6 +2263,11 @@ function Gamble:AddLocalTestPlayer()
     local i=a.testSequence
     local fake={name=name,guid="Player-LOCALTEST-"..i,unit="localtest"..i,class=class,online=true,level=60,localTest=true}
     a.testPlayers[#a.testPlayers+1]=fake;a.snapshot[fake.guid]={name=fake.name,class=fake.class,online=true,level=60,localTest=true}
+    local picks={}
+    if IsBossSeries(a.mode) then for index=1,#a.bosses do picks[index]={guid="RANK_PENDING",name="No prediction"} end end
+    a.bets[fake.name]={bettor=fake.name,stake=a.minimum,picks=IsBossSeries(a.mode) and picks or nil}
+    SetPaymentStatus(a,fake.name,"PAID")
+    a.readyStatus=a.readyStatus or {};a.readyStatus[fake.name]=false
     t:Unrated(a)
     t.kind="MAIN";t.wagerID=a.id
     SaveSession();self:Refresh();return fake.name
@@ -2324,10 +2329,18 @@ function Gamble:GetLocalTestView(name)
     end
     local class
     for _,p in ipairs(a.testPlayers or {}) do if p.name==name then class=p.class end end
-    local pick=(a.testChoices or {})[name]
+    local choiceKey=IsBossSeries(a.mode) and (name..":"..state.seriesStep) or name
+    local pick=(a.testChoices or {})[choiceKey]
+    local stored=bet and bet.picks and bet.picks[state.seriesStep]
+    local prediction=pick and pick.name or bet and bet.targetName or "not selected"
+    if a.mode=="BOSS_DAMAGE_SERIES" then
+        local names={}
+        for place,guid in ipairs(GambleDamageBets:Decode(pick and pick.guid or stored and stored.guid)) do names[#names+1]=place..". "..((a.snapshot[guid] or {}).name or guid) end
+        prediction=#names>0 and table.concat(names," / ") or "not selected"
+    end
     local ready=GambleReadyCheck:IsReady(a,name,SamePlayer)
     return {player=name,class=class,title=WagerLabel(a),mode=a.mode,status=a.result and ("Result: "..a.result.name) or (a.awaitingStart~=false and "LOBBY" or "RUNNING"),locked=a.locked or a.awaitingStart==false or a.result~=nil,ready=ready,cancel=a.cancelVote~=nil,
-        detail=(a.bosses and a.bosses[state.seriesStep] and (a.bosses[state.seriesStep].name.."\n") or "").."Your prediction: "..(pick and pick.name or bet and bet.targetName or "not selected").."\nStake: "..Money(a.minimum).." · "..(bet and "PAID (simulated)" or "not joined"),options=options}
+        detail=(a.bosses and a.bosses[state.seriesStep] and (a.bosses[state.seriesStep].name.."\n") or "").."Your prediction: "..prediction.."\nStake: "..Money(a.minimum).." · "..(bet and "PAID (simulated)" or "not joined"),options=options}
 end
 function Gamble:LocalTestAction(name,action,option)
     local t=GambleLocalTest
@@ -2338,7 +2351,10 @@ function Gamble:LocalTestAction(name,action,option)
     local fake;for _,p in ipairs(a.testPlayers or {}) do if p.name==name then fake=p end end
     if not fake then return end
     state.active=a;self.uiTab="DETAIL";self.detailWagerID=a.id
-    if action=="settle" then
+    local choiceKey=IsBossSeries(a.mode) and (name..":"..state.seriesStep) or name
+    if action=="boss" and IsBossSeries(a.mode) then
+        state.seriesStep=math.max(1,math.min(#a.bosses,state.seriesStep+(tonumber(option) or 0)))
+    elseif action=="settle" then
         for i=#state.payments,1,-1 do if state.payments[i].wagerID==a.id then table.remove(state.payments,i) end end
     elseif action=="choose" and not a.locked and not a.result and a.awaitingStart~=false then
         local pick=option
@@ -2350,9 +2366,13 @@ function Gamble:LocalTestAction(name,action,option)
             draft[#draft+1]=option.guid
             pick={guid="RANK:"..table.concat(draft,","),name="Top "..#draft}
         end
-        a.testChoices[name]=pick
+        a.testChoices[choiceKey]=pick
+        if a.mode=="BOSS_DAMAGE_SERIES" and GambleDamageBets:Valid(a,pick.guid) then
+            self:ApplyBossRankPick(a,name,state.seriesStep,pick.guid)
+            a.readyStatus[name]=false
+        end
     elseif action=="submit" and not a.locked and not a.result and a.awaitingStart~=false then
-        local pick=a.testChoices[name]
+        local pick=a.testChoices[choiceKey]
         if not pick then return end
         local accepted
         if IsBossSeries(a.mode) then
@@ -2371,7 +2391,7 @@ function Gamble:LocalTestAction(name,action,option)
             if a.cancelVote.accepted>=a.cancelVote.required then FinalizeCancel(false) end
         else GambleReadyCheck:Set(a,name,not GambleReadyCheck:IsReady(a,name,SamePlayer),SamePlayer) end
     elseif action=="result" and not a.result then
-        local pick=a.testChoices[name];if not pick then return end
+        local pick=a.testChoices[choiceKey];if not pick then return end
         a.awaitingStart=false;a.locked=true
         if a.mode=="ITEM_DROP" then FinalizeItemDrop(tonumber(pick.guid:match("ITEM:(%d+)")),true)
         elseif a.mode=="LAST_MAN_STANDING" then FinalizeLMS({pick.guid},false,true)
