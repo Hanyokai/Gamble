@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.94"
+local ADDON_VERSION = "0.19.95"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -283,7 +283,7 @@ local function Send(...)
     local channel = Channel()
     if not channel then return end
     local fields = { ... }
-    local urgent=fields[1]=="OPEN" or fields[1]=="CONFIG" or fields[1]=="LOBBY_REQUEST" or fields[1]=="VERSION" or fields[1]=="VERSION_REPLY"
+    local urgent=fields[1]=="OPEN" or fields[1]=="CONFIG" or fields[1]=="LOBBY_REQUEST" or fields[1]=="VERSION" or fields[1]=="VERSION_REPLY" or fields[1]=="PAYMENT_STATUS" or fields[1]=="JOIN" or fields[1]=="SERIES_JOIN_BEGIN"
     if not urgent and type(fields[1])=="string" and (fields[1]:sub(1,5)=="RANK_" or (GambleDamageBets.queue and #GambleDamageBets.queue>0)) and not GambleDamageBets.dispatching then
         GambleDamageBets:Queue(function()
             GambleDamageBets.dispatching=true
@@ -4264,6 +4264,7 @@ end
 function Gamble:CompleteEscrowTrade()
     local context = state.tradeContext
     if not context or context.direction ~= "incoming" or context.settled then return end
+    if not context.confirmed and not context.bothAccepted then return end
     local request = context.request
     if request and request.paymentProcessed then return end
     local a = request and FindWager(request.id)
@@ -4273,7 +4274,7 @@ function Gamble:CompleteEscrowTrade()
     -- The trade APIs commonly reset to zero after a successful close. Keep the
     -- last live amount; live MONEY_CHANGED events still record a genuine zero.
     if freshlyRead and freshlyRead > 0 then context.offered = freshlyRead; context.moneyReadable = true end
-    local actualStake = context.moneyReadable and floor(context.offered or 0) or floor(request.stake)
+    local actualStake = request.receivedStake or ((context.confirmed or context.bothAccepted) and context.acceptedMoneyReadable and floor(context.acceptedOffered or 0)) or (context.moneyReadable and floor(context.offered or 0) or floor(request.stake))
     if context.moneyReadable and actualStake < request.stake then
         Print("The trade from " .. request.bettor .. " contained insufficient gold; the prediction was not activated.")
         return
@@ -4281,6 +4282,20 @@ function Gamble:CompleteEscrowTrade()
     if not context.moneyReadable then
         Print("Forever could not read the trade amount. The confirmed stake of " .. Money(request.stake) .. " will be used; the bank must verify the trade amount.")
     end
+    if not request.receivedStake then
+        local _,previous=FindBetKey(a,request.bettor)
+        request.receivedStake=actualStake
+        request.confirmedTotal=(previous and floor(previous.stake or 0) or 0)+actualStake
+        a.confirmedDeposits=a.confirmedDeposits or {}
+        a.confirmedDeposits[CanonicalPlayerName(request.bettor)]={bettor=request.bettor,total=request.confirmedTotal,request=request}
+        if GambleBankSecurity then
+            local ok,reason=GambleBankSecurity:RegisterDeposit(a.id,request.bettor,request.confirmedTotal)
+            if ok==false then Print("Gold received; bank ledger needs attention: "..tostring(reason)) end
+        end
+    end
+    SetPaymentStatus(a,request.bettor,"PAID")
+    Send("PAYMENT_STATUS",a.id,request.bettor,"PAID")
+    SaveSession()
     if request.picks then
         local picksComplete = true
         for i = 1, request.expected or #a.bosses do
@@ -4289,6 +4304,7 @@ function Gamble:CompleteEscrowTrade()
         if not picksComplete then
             request.receivedStake = actualStake
             Print("Stake received. Waiting for complete boss predictions; no refund is needed.")
+            self:Refresh()
             return
         end
     end
@@ -4301,7 +4317,7 @@ function Gamble:CompleteEscrowTrade()
         self:Refresh(); return
     end
     local _, previousBet = FindBetKey(a, request.bettor)
-    local finalStake = (previousBet and floor(previousBet.stake or 0) or 0) + actualStake
+    local finalStake = request.confirmedTotal or ((previousBet and floor(previousBet.stake or 0) or 0) + actualStake)
     local added = request.picks and AddSeriesBet(request.bettor, request.picks, finalStake) or AddBet(request.bettor, request.targetGUID, request.targetName, finalStake)
     if added then
         context.settled, request.paymentProcessed = true, true
@@ -4725,9 +4741,11 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
                 local allowed, reason = GambleBankSecurity:CanAcceptDeposits()
                 if not allowed then Print("Deposit rejected: " .. tostring(reason)); Send("PAYMENT_STATUS", a.id, sender, "CANCELLED"); return end
             end
-            SetPaymentStatus(a, sender, "PENDING")
+            local received=a.confirmedDeposits and a.confirmedDeposits[CanonicalPlayerName(sender)]
+            SetPaymentStatus(a, sender, received and received.total>=totalStake and "PAID" or "PENDING")
             if SamePlayer(PlayerName(), a.host) then
                 local existing = state.escrowRequests[sender]
+                if not existing and received and received.total>=totalStake then existing=received.request;state.escrowRequests[sender]=existing end
                 if not existing or existing.id ~= a.id or existing.totalStake ~= floor(totalStake) then
                     state.escrowRequests[sender] = { bettor = sender, stake = floor(additionalStake), totalStake = floor(totalStake), id = a.id, picks = {}, expected = count }
                 end
@@ -5269,6 +5287,10 @@ function Gamble:OnEvent(event, ...)
             local playerAccepted, targetAccepted = ...
             if CanRead(playerAccepted) and CanRead(targetAccepted) then
                 state.tradeContext.bothAccepted = (playerAccepted == 1 or playerAccepted == true) and (targetAccepted == 1 or targetAccepted == true)
+                if state.tradeContext.bothAccepted then
+                    state.tradeContext.acceptedOffered=state.tradeContext.offered
+                    state.tradeContext.acceptedMoneyReadable=state.tradeContext.moneyReadable
+                else state.tradeContext.acceptedOffered=nil;state.tradeContext.acceptedMoneyReadable=nil end
             end
         end
     elseif event == "UI_INFO_MESSAGE" or event == "CHAT_MSG_SYSTEM" then
