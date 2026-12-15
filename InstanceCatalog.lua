@@ -78,7 +78,9 @@ local directArt={
 }
 for name,entry in pairs(GambleInstanceCatalog.entries) do
     entry.artCandidates={}
-    for _,id in ipairs(directArt[name] or {}) do entry.artCandidates[#entry.artCandidates+1]=id end
+    -- LBRS is confirmed in the Forever client. Preserve original paths first
+    -- everywhere else; retail FileDataIDs must not replace working client art.
+    if name=="Lower Blackrock Spire" then entry.artCandidates[#entry.artCandidates+1]=340657 end
     if entry.art then entry.artCandidates[#entry.artCandidates+1]=entry.art end
     local compact=name:gsub("[^%w]","")
     local choices=artwork[name] or {compact}
@@ -89,6 +91,20 @@ for name,entry in pairs(GambleInstanceCatalog.entries) do
             entry.artCandidates[#entry.artCandidates+1]='Interface\\LFGFrame\\LFGIcon-'..choice
         end
     end
+    local fallback={
+        ["Gnomeregan"]="Uldaman",
+        ["Razorfen Kraul"]="RazorfenDowns",
+        ["City of Dalaran"]="Scholomance",
+        ["Hyjal Summit"]="DireMaul",
+        ["Barrow Deeps"]="BlackfathomDeeps",
+        ["Onyxia's Lair"]="UpperBlackrockSpire",
+    }
+    local related=fallback[name]
+    if related then
+        entry.artCandidates[#entry.artCandidates+1]='Interface\\LFGFrame\\LFGIcon-'..related
+        entry.artCandidates[#entry.artCandidates+1]='Interface\\Glues\\LoadingScreens\\LoadScreen'..related
+    end
+    for _,id in ipairs(directArt[name] or {}) do entry.artCandidates[#entry.artCandidates+1]=id end
 end
 GambleInstanceCatalog.families={
     {"Lower Blackrock Spire","Upper Blackrock Spire"},
