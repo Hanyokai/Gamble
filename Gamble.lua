@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.83"
+local ADDON_VERSION = "0.19.84"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -103,6 +103,10 @@ local function BetLabel(mode)
     return BET_TYPES[mode] and BET_TYPES[mode].label or BET_TYPES.NEXT_PULL.label
 end
 local function WagerLabel(wager)
+    if wager and wager.mode=="NEXT_BOSS" then
+        local boss=wager.bossName and wager.bossName~="" and wager.bossName or wager.encounterName
+        if boss and boss~="" then return "Who dies first on "..boss.."?" end
+    end
     if wager and wager.mode=="ITEM_DROP" and wager.bossName and wager.bossName~="" then
         return "Item Drop: What will "..wager.bossName.." drop?"
     end
@@ -210,6 +214,7 @@ local function SeriesBossIndex(a, encounterID, encounterName)
 end
 
 local function BossContext()
+    if state.selectedBoss and state.selectedBoss.automatic then return "","Automatic: next detected boss",nil end
     if state.selectedBoss then return state.selectedBoss.name, "Selected boss: " .. state.selectedBoss.name, state.selectedBoss.encounterID end
     local targetName
     if not InCombatLockdown() and UnitExists("target") and UnitCanAttack("player", "target") then targetName = UnitName("target") end
@@ -2886,10 +2891,17 @@ function Gamble:ToggleSeriesBoss(name,included)
 end
 
 function Gamble:RefreshLMSBossPicker()
-    self.seriesPopup.TitleText:SetText("Gamble - Last Man Standing Boss")
     local a=state.active
+    local mode=a and a.mode or state.selectedType
+    local nextBoss=mode=="NEXT_BOSS"
+    self.seriesPopup.TitleText:SetText(nextBoss and "Gamble - Next Boss" or "Gamble - Last Man Standing Boss")
     local instance=a and a.instanceName or BettingCreationInstanceName()
     local bosses=BOSS_FALLBACKS[ResolveInstanceDataName(instance or "")] or state.bosses
+    if nextBoss then
+        local list={{name="Automatic: next detected boss",automatic=true}}
+        for _,boss in ipairs(bosses) do list[#list+1]=boss end
+        bosses=list
+    end
     local canEdit=not a or (SamePlayer(a.host,PlayerName()) and a.awaitingStart~=false and not a.locked and not a.result)
     local selected=a and a.bossName or (state.selectedBoss and state.selectedBoss.name)
     for _,row in ipairs(self.seriesPopupRows or {}) do row:Hide() end
@@ -2911,7 +2923,7 @@ function Gamble:RefreshLMSBossPicker()
                 if wager then
                     wager.bossName,wager.context,wager.bossEncounterID=BossContext()
                     wager.readyStatus={}
-                    Send("LMS_BOSS",wager.id,wager.bossName or "",wager.bossEncounterID or "",wager.context or "")
+                    Send("BOSS_CHOICE",wager.id,wager.bossName or "",wager.bossEncounterID or "",wager.context or "")
                 end
                 SaveSession();Gamble:Refresh()
             end
@@ -2921,13 +2933,14 @@ function Gamble:RefreshLMSBossPicker()
             self.lmsBossRows[i]=row
         end
         row.boss=boss;row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-(i-1)*44)
-        local chosen=selected and selected~="" and selected==boss.name
+        local chosen=boss.automatic and ((a and a.context=="Automatic: next detected boss") or (not a and state.selectedBoss and state.selectedBoss.automatic)) or (not boss.automatic and selected and selected~="" and selected==boss.name)
         row.check:SetChecked(chosen and true or false);row.check:SetEnabled(canEdit)
         row:SetBackdropColor(chosen and .018 or .04,chosen and .085 or .04,chosen and .135 or .04,1)
         row:SetBackdropBorderColor(chosen and .04 or .065,chosen and .12 or .065,chosen and .17 or .065,1)
         row.name:SetText(boss.name)
         if GambleBossPortraits then
-            GambleBossPortraits:Set(row.face,{name=boss.name,npcID=boss.npcID,instanceName=instance})
+            if boss.automatic then row.face:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+            else GambleBossPortraits:Set(row.face,{name=boss.name,npcID=boss.npcID,instanceName=instance}) end
             GambleBossPortraits:DecorateRare(row,row.face,GambleData.IsRareBoss(boss));row.rareDragon:SetSize(40,40)
         end
         row:Show()
@@ -2936,7 +2949,8 @@ function Gamble:RefreshLMSBossPicker()
 end
 
 function Gamble:RefreshSeriesPopup()
-    if state.active and state.active.mode=="LAST_MAN_STANDING" or not state.active and state.selectedType=="LAST_MAN_STANDING" then self:RefreshLMSBossPicker();return end
+    local mode=state.active and state.active.mode or state.selectedType
+    if mode=="LAST_MAN_STANDING" or mode=="NEXT_BOSS" then self:RefreshLMSBossPicker();return end
     for _,row in ipairs(self.lmsBossRows or {}) do row:Hide() end
     self.seriesPopup.TitleText:SetText("Gamble - Boss Picks")
     if not self.seriesPopup or not self.seriesPopup:IsShown() then return end
@@ -3102,11 +3116,12 @@ function Gamble:ShowWagerDetails(wager)
     self.uiTab = "DETAIL"; self.detailWagerID = wager.id; state.active = wager
     local own = OwnBet(wager)
     state.selectedType=wager.mode
-    if wager.mode=="LAST_MAN_STANDING" then
+    if wager.mode=="LAST_MAN_STANDING" or wager.mode=="NEXT_BOSS" then
         state.selectedBoss=nil
         for _,boss in ipairs(BOSS_FALLBACKS[ResolveInstanceDataName(wager.instanceName or "")] or state.bosses) do
             if wager.bossName and wager.bossName~="" and boss.name==wager.bossName then state.selectedBoss=boss;break end
         end
+        if wager.mode=="NEXT_BOSS" and wager.context=="Automatic: next detected boss" then state.selectedBoss={name="Automatic: next detected boss",automatic=true} end
     end
     state.selectedGUID=own and own.targetGUID or nil
     if wager.mode=="ITEM_DROP" and own and own.targetItemID then state.selectedGUID="ITEM:"..own.targetItemID end
@@ -3247,8 +3262,9 @@ function Gamble:RefreshBettingNavigation()
 end
 
 function Gamble:RefreshLMSBossHeader(a)
-    if not a or a.mode~="LAST_MAN_STANDING" or a.result then return end
-    local name=a.bossName
+    if not a or (a.mode~="LAST_MAN_STANDING" and a.mode~="NEXT_BOSS") or a.result then return end
+    local name=a.bossName and a.bossName~="" and a.bossName or a.encounterName
+    if (not name or name=="") and a.mode=="NEXT_BOSS" and a.context=="Automatic: next detected boss" then name="Automatic: next detected boss" end
     if (not name or name=="") and state.selectedBoss then name=state.selectedBoss.name end
     if not name or name=="" then return end
     local boss
@@ -3379,7 +3395,8 @@ function Gamble:Refresh()
     local seriesEditing = (a and IsBossSeries(a.mode) and not a.result) and true or false
     local seriesBosses = a and IsBossSeries(a.mode) and a.bosses or state.bosses
     self:RefreshSeriesSummary(seriesEditing or (a and a.mode=="BOSS_DAMAGE_SERIES" and a.result and not a.result.cancelled), seriesBosses)
-    local lmsPicker=(a and a.mode=="LAST_MAN_STANDING") or (not a and state.selectedType=="LAST_MAN_STANDING")
+    local pickerMode=a and a.mode or state.selectedType
+    local lmsPicker=pickerMode=="LAST_MAN_STANDING" or pickerMode=="NEXT_BOSS"
     if lmsPicker then self:RefreshLMSBossPicker() end
     self.previousBossButton:SetShown(seriesEditing); self.nextBossButton:SetShown(seriesEditing)
     if self.seriesNavigationBackground then self.seriesNavigationBackground:SetShown(seriesEditing) end
@@ -3771,7 +3788,7 @@ function Gamble:PrimaryAction()
             if not registered then RemoveWager(state.active); state.active = nil; Print("BET BLOCKED – " .. tostring(reason)); self:Refresh(); return end
         end
         state.active.setupPending = true
-        if (state.active.mode=="ITEM_DROP" or state.active.mode=="LAST_MAN_STANDING") and state.selectedBoss then
+        if (state.active.mode=="ITEM_DROP" or state.active.mode=="LAST_MAN_STANDING" or state.active.mode=="NEXT_BOSS") and state.selectedBoss then
             state.active.bossName,state.active.context,state.active.bossEncounterID=BossContext()
         end
         if state.selectedType == "LAST_MAN_STANDING" then state.active.lmsState = "CREATED"; DebugLMS("BET_OPEN") end
@@ -4325,10 +4342,13 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             self:Refresh()
             self:ShowWagerInvite(sender, openedWager)
         end
-    elseif command == "LMS_BOSS" then
+    elseif command == "LMS_BOSS" or command=="BOSS_CHOICE" then
         local a=state.active
-        if a and a.mode=="LAST_MAN_STANDING" and p[2]==a.id and SamePlayer(sender,a.host) and a.awaitingStart~=false and not a.locked and not a.result then
+        if a and (a.mode=="LAST_MAN_STANDING" or a.mode=="NEXT_BOSS") and p[2]==a.id and SamePlayer(sender,a.host) and a.awaitingStart~=false and not a.locked and not a.result then
             a.bossName,a.bossEncounterID,a.context=p[3] or "",tonumber(p[4]),p[5] or ""
+            state.selectedBoss=nil
+            if a.mode=="NEXT_BOSS" and a.context=="Automatic: next detected boss" then state.selectedBoss={name="Automatic: next detected boss",automatic=true}
+            else for _,boss in ipairs(BOSS_FALLBACKS[ResolveInstanceDataName(a.instanceName or "")] or state.bosses) do if boss.name==a.bossName then state.selectedBoss=boss;break end end end
             a.readyStatus={};SaveSession();self:Refresh()
         end
     elseif command == "CONFIG" then
