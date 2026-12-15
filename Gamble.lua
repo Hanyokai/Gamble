@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.20.02"
+local ADDON_VERSION = "0.20.03"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -286,6 +286,7 @@ local function Send(...)
     local urgent=fields[1]=="OPEN" or fields[1]=="CONFIG" or fields[1]=="LOBBY_REQUEST" or fields[1]=="VERSION" or fields[1]=="VERSION_REPLY" or fields[1]=="PAYMENT_STATUS" or fields[1]=="JOIN" or fields[1]=="SERIES_JOIN_BEGIN"
     urgent=urgent or fields[1]=="RANK_PICK_REQUEST" or fields[1]=="RANK_PICK_CONFIRMED" or fields[1]=="RANK_PICK_REJECTED" or fields[1]=="RANK_LIST_BEGIN" or fields[1]=="RANK_LIST_ROW" or fields[1]=="RANK_LIST_END" or fields[1]=="BET_READY" or fields[1]=="BET_READY_STATE"
     urgent=urgent or fields[1]=="RANK_LIST_ACK" or fields[1]=="FORCE_DELETE"
+    urgent=urgent or fields[1]=="RANK_SYNC_STATUS"
     if not urgent and type(fields[1])=="string" and (fields[1]:sub(1,5)=="RANK_" or (GambleDamageBets.queue and #GambleDamageBets.queue>0)) and not GambleDamageBets.dispatching then
         GambleDamageBets:Queue(function()
             GambleDamageBets.dispatching=true
@@ -1532,6 +1533,20 @@ function Gamble:SendRankBossList(a)
     Send("RANK_LIST_BEGIN",a.id,#a.bosses,a.rankListRevision,signature)
     for i,boss in ipairs(a.bosses) do Send("RANK_LIST_ROW",a.id,i,boss.name,boss.encounterID or "",GambleData.IsRareBoss(boss) and 1 or 0,a.rankListRevision) end
     Send("RANK_LIST_END",a.id,a.rankListRevision,signature)
+    self:BroadcastBossSyncStatus(a)
+end
+function Gamble:BossSyncCounts(a)
+    local names={[CanonicalPlayerName(a.host)]=a.host}
+    for _,bet in pairs(a.bets or {}) do names[CanonicalPlayerName(bet.bettor)]=bet.bettor end
+    for name,status in pairs(a.paymentStatus or {}) do if status~="CANCELLED" then names[CanonicalPlayerName(name)]=name end end
+    local synced,total=0,0
+    for _,name in pairs(names) do total=total+1;if self:BossListSynced(a,name) then synced=synced+1 end end
+    return synced,total
+end
+function Gamble:BroadcastBossSyncStatus(a)
+    if not SamePlayer(a.host,PlayerName()) or a.mode~="BOSS_DAMAGE_SERIES" then return end
+    local synced,total=self:BossSyncCounts(a)
+    Send("RANK_SYNC_STATUS",a.id,a.rankListRevision,a.rankListSignature,synced,total)
 end
 function Gamble:RecordBossDamage(a,index,ranking,failureReason)
     a.rankPendingEncounter=nil
@@ -1893,7 +1908,8 @@ function Gamble:CreateUI()
     syncBosses:SetText("Sync Bosses")
     syncBosses:SetScript("OnClick",function()
         local wager=state.active
-        if wager and wager.mode=="BOSS_DAMAGE_SERIES" and SamePlayer(wager.host,PlayerName()) and wager.awaitingStart~=false and not wager.locked and not wager.result then
+        if wager and wager.rankManualSyncNeeded and wager.mode=="BOSS_DAMAGE_SERIES" and SamePlayer(wager.host,PlayerName()) and wager.awaitingStart~=false and not wager.locked and not wager.result then
+            wager.rankManualSyncNeeded=nil
             wager.rankListAcks={}
             Gamble:SendRankBossList(wager);Gamble:Refresh()
         end
@@ -1952,10 +1968,13 @@ function Gamble:CreateUI()
     seriesPopupScroll:SetPoint("TOPLEFT", 14, -62); seriesPopupScroll:SetPoint("BOTTOMRIGHT", -34, 16)
     self.seriesPopupScroll=seriesPopupScroll
     syncBosses:SetParent(seriesPopup);syncBosses:ClearAllPoints()
-    syncBosses:SetPoint("BOTTOMRIGHT",-18,12)
+    syncBosses:SetPoint("BOTTOMRIGHT",-18,36)
     local activeBossCount=seriesPopup:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-    activeBossCount:SetPoint("BOTTOMLEFT",18,18);activeBossCount:SetJustifyH("LEFT")
+    activeBossCount:SetPoint("BOTTOMLEFT",18,42);activeBossCount:SetJustifyH("LEFT")
     activeBossCount:Hide();self.activeBossCount=activeBossCount
+    local syncStatus=seriesPopup:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+    syncStatus:SetPoint("BOTTOMLEFT",18,16);syncStatus:SetPoint("BOTTOMRIGHT",-18,16);syncStatus:SetJustifyH("LEFT")
+    syncStatus:Hide();self.bossSyncStatus=syncStatus
     local seriesPopupContent = CreateFrame("Frame", nil, seriesPopupScroll); seriesPopupContent:SetSize(310, 1); seriesPopupScroll:SetScrollChild(seriesPopupContent)
     if GambleUIStyle then GambleUIStyle:ScrollList(seriesPopupScroll,seriesPopupContent) end
     seriesPopup:Hide()
@@ -3140,6 +3159,7 @@ function Gamble:ToggleSeriesBoss(name,included)
         if not selectedName then for i=oldStep-1,1,-1 do if not a.rankBossExcluded[a.bosses[i].name] then selectedName=a.bosses[i].name;break end end end
     end
     state.seriesPicks=GambleDamageBets:ReplaceBossList(a,bosses,state.seriesPicks)
+    a.rankManualSyncNeeded=true
     state.seriesStep=1
     for i,boss in ipairs(bosses) do if boss.name==selectedName then state.seriesStep=i;break end end
     local pick=state.seriesPicks[state.seriesStep]
@@ -3149,6 +3169,7 @@ end
 
 function Gamble:RefreshLMSBossPicker()
     if self.activeBossCount then self.activeBossCount:Hide() end
+    if self.bossSyncStatus then self.bossSyncStatus:Hide() end
     if self.seriesPopupScroll then self.seriesPopupScroll:SetPoint("BOTTOMRIGHT",-34,16) end
     local a=state.active
     local mode=a and a.mode or state.selectedType
@@ -3246,7 +3267,17 @@ function Gamble:RefreshSeriesPopup()
         self.activeBossCount:SetShown(damageSeries and true or false)
         if damageSeries then self.activeBossCount:SetText("Active bosses: "..#(a.bosses or {})) end
     end
-    if self.seriesPopupScroll then self.seriesPopupScroll:SetPoint("BOTTOMRIGHT",-34,damageSeries and 50 or 16) end
+    if self.seriesPopupScroll then self.seriesPopupScroll:SetPoint("BOTTOMRIGHT",-34,damageSeries and 74 or 16) end
+    if self.rankSyncButton then self.rankSyncButton:SetEnabled(damageSeries and a.rankManualSyncNeeded and true or false) end
+    if self.bossSyncStatus then
+        self.bossSyncStatus:SetShown(damageSeries and true or false)
+        if damageSeries then
+            local synced,total
+            if SamePlayer(a.host,PlayerName()) then synced,total=self:BossSyncCounts(a)
+            elseif a.rankSyncCounts then synced,total=a.rankSyncCounts.synced,a.rankSyncCounts.total end
+            self.bossSyncStatus:SetText(synced and ((synced==total and "|cff55ff55" or "|cffffcc55").."Clients synced: "..synced.."/"..total..(synced==total and " - All synced|r" or " - Waiting|r")) or "Clients synced: waiting for host")
+        end
+    end
     local hostSelect=a and a.mode=="BOSS_DAMAGE_SERIES" and SamePlayer(a.host,PlayerName()) and a.awaitingStart~=false and not a.locked and not a.result
     local activeIndices={}
     for i,boss in ipairs(bosses or {}) do activeIndices[boss.name]=i end
@@ -3624,6 +3655,7 @@ function Gamble:Refresh()
     if state.dispatchingWagers then return end
     if self.rankSyncButton then self.rankSyncButton:Hide() end
     if self.activeBossCount then self.activeBossCount:Hide() end
+    if self.bossSyncStatus then self.bossSyncStatus:Hide() end
     self:RecordRating()
     if GambleInstanceBrowser then GambleInstanceBrowser:Hide(self) end
     if self.itemBossStrip then self.itemBossStrip:Hide() end
@@ -4671,6 +4703,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         if a and SamePlayer(a.host,PlayerName()) and tonumber(p[3])==a.rankListRevision and p[4]==self:BossListSignature(a.bosses) then
             a.rankListAcks=a.rankListAcks or {}
             a.rankListAcks[CanonicalPlayerName(sender)]=tostring(a.rankListRevision)..":"..p[4]
+            self:BroadcastBossSyncStatus(a)
             SaveSession();self:Refresh()
         end
         return
@@ -4688,7 +4721,12 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         local a=FindWager(p[2])
         if not a or not GambleDamageBets:IsMode(a.mode) or not SamePlayer(sender,a.host) or a.result then return end
         if SamePlayer(PlayerName(),a.host) then return end
-        if command=="RANK_TARGET" and a.mode=="BOSS_DAMAGE_SERIES" then
+        if command=="RANK_SYNC_STATUS" then
+            if tonumber(p[3])==a.rankListRevision and p[4]==a.rankListSignature then
+                local synced,total=tonumber(p[5]),tonumber(p[6])
+                if synced and total and synced>=0 and total>=synced then a.rankSyncCounts={synced=synced,total=total} end
+            end
+        elseif command=="RANK_TARGET" and a.mode=="BOSS_DAMAGE_SERIES" then
             local index=tonumber(p[3]); if index and a.bosses[index] then GambleDamageBets:OpenBossPick(self,a,index) end
         elseif command=="RANK_PICK_CONFIRMED" and a.mode=="BOSS_DAMAGE_SERIES" then
             local index=tonumber(p[4]); local _,bet=FindBetKey(a,p[3])
