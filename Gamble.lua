@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.96"
+local ADDON_VERSION = "0.19.97"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -4302,9 +4302,14 @@ function Gamble:CompleteEscrowTrade()
         end
     end
     SetPaymentStatus(a,request.bettor,"PAID")
-    Send("PAYMENT_STATUS",a.id,request.bettor,"PAID")
+    Send("PAYMENT_STATUS",a.id,request.bettor,"PAID",request.confirmedTotal or request.totalStake)
     SaveSession()
     if request.picks then
+        if a.mode=="BOSS_DAMAGE_SERIES" then
+            for i=1,#a.bosses do
+                if not request.picks[i] then request.picks[i]={guid="RANK_PENDING",name="No prediction"} end
+            end
+        end
         local picksComplete = true
         for i = 1, request.expected or #a.bosses do
             if not request.picks[i] then picksComplete = false; break end
@@ -4719,7 +4724,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         if not additionalStake then additionalStake = stake end
         local _, oldBet = FindBetKey(a, sender)
         if a and p[2] == a.id and oldBet and stake and oldBet.stake >= stake then
-            if SamePlayer(PlayerName(), a.host) then Send("PAYMENT_STATUS", a.id, sender, "PAID") end
+            if SamePlayer(PlayerName(), a.host) then Send("PAYMENT_STATUS", a.id, sender, "PAID",oldBet.stake) end
             return
         end
         local validTarget = a and ((a.mode == "ITEM_DROP" and tostring(p[3]):match("^ITEM:%d+$")) or (IsEncounterBetMode(a.mode) and EncounterOption(a.mode, p[3])) or ValidPrediction(a,p[3]))
@@ -4742,7 +4747,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         -- The participant retries its predictions after trade completion. An
         -- already booked deposit must not become pending or be booked twice.
         if a and IsBossSeries(a.mode) and p[2] == a.id and oldBet and totalStake and oldBet.stake >= totalStake then
-            if SamePlayer(PlayerName(), a.host) then Send("PAYMENT_STATUS", a.id, sender, "PAID") end
+            if SamePlayer(PlayerName(), a.host) then Send("PAYMENT_STATUS", a.id, sender, "PAID",oldBet.stake) end
             return
         end
         if a and IsBossSeries(a.mode) and p[2] == a.id and not a.result and totalStake and additionalStake and additionalStake > 0 and totalStake >= a.minimum and (not oldBet or totalStake >= oldBet.stake) and count == #a.bosses then
@@ -4753,7 +4758,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             local received=a.confirmedDeposits and a.confirmedDeposits[CanonicalPlayerName(sender)]
             SetPaymentStatus(a, sender, received and received.total>=totalStake and "PAID" or "PENDING")
             if SamePlayer(PlayerName(), a.host) then
-                Send("PAYMENT_STATUS",a.id,sender,received and received.total>=totalStake and "PAID" or "PENDING")
+                Send("PAYMENT_STATUS",a.id,sender,received and received.total>=totalStake and "PAID" or "PENDING",received and received.total or totalStake)
                 local existing = state.escrowRequests[sender]
                 if not existing and received and received.total>=totalStake then existing=received.request;state.escrowRequests[sender]=existing end
                 if not existing or existing.id ~= a.id or existing.totalStake ~= floor(totalStake) then
@@ -4859,6 +4864,21 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         local a = FindWager(p[2])
         if a and p[2] == a.id and SamePlayer(sender, a.host) and p[3] then
             if p[4] == "CANCELLED" then ClearPaymentStatus(a, p[3]) else SetPaymentStatus(a, p[3], p[4]) end
+            if a.mode=="BOSS_DAMAGE_SERIES" and p[4]=="PAID" then
+                local stake=tonumber(p[5])
+                local key,existing=FindBetKey(a,p[3])
+                local pending=state.pendingJoin
+                if not stake and SamePlayer(p[3],PlayerName()) and pending and pending.id==a.id then stake=pending.totalStake end
+                if stake and stake>=a.minimum and not existing then
+                    local picks={}
+                    for i=1,#a.bosses do picks[i]={guid="RANK_PENDING",name="No prediction"} end
+                    a.bets[key or PreferredPlayerName(p[3])]={bettor=PreferredPlayerName(p[3]),stake=stake,picks=picks}
+                end
+                if SamePlayer(p[3],PlayerName()) and OwnBet(a) then
+                    if pending and pending.id==a.id then state.pendingJoin=nil end
+                    if state.active==a then SetMoneyBoxes(OwnBet(a).stake) end
+                end
+            end
             SaveSession()
             self:Refresh()
         end
