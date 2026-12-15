@@ -65,8 +65,20 @@ local artwork={
     ["Barrow Deeps"]={"BarrowDeeps","WailingCaverns"},
     ["Onyxia's Lair"]={"OnyxiasLair","Onyxia"},
 }
+-- Verified Blizzard FileDataIDs (ArtTextureID.lua, townlong-yak FrameXML).
+-- Dalaran uses Violet Hold; Barrow Deeps uses a cavern scene as native stand-ins.
+local directArt={
+    ["Gnomeregan"]={340665,136336},
+    ["Razorfen Kraul"]={340684,136353,131865},
+    ["City of Dalaran"]={237604,7963775},
+    ["Lower Blackrock Spire"]={340657,136327},
+    ["Hyjal Summit"]={340672,136341},
+    ["Barrow Deeps"]={340702,136364},
+    ["Onyxia's Lair"]={329121},
+}
 for name,entry in pairs(GambleInstanceCatalog.entries) do
     entry.artCandidates={}
+    for _,id in ipairs(directArt[name] or {}) do entry.artCandidates[#entry.artCandidates+1]=id end
     if entry.art then entry.artCandidates[#entry.artCandidates+1]=entry.art end
     local compact=name:gsub("[^%w]","")
     local choices=artwork[name] or {compact}
