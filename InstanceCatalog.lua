@@ -40,6 +40,44 @@ GambleInstanceCatalog = { customArt={}, entries={
 ["Onyxia's Lair"]={kind="RAID",minLevel=60,maxLevel=60,priority=3,icon="Interface\\Icons\\INV_Misc_Head_Dragon_Black"},
 } }
 -- Rank each family by its best level match, then keep all of its wings together.
+-- Client artwork only. Custom Forever areas use a related setting if the client
+-- does not contain a dedicated loading screen; no other addon is required.
+local artwork={
+    ["Hall of Thanes"]={"HallOfThanes","Uldaman"},
+    ["Shaper's Terrace"]={"ShapersTerrace","Uldaman"},
+    ["Ruins of Lordaeron"]={"RuinsOfLordaeron","Stratholme"},
+    ["Excavation Site: Wetlands"]={7963777,"Uldaman"},
+    ["City of Dalaran"]={7963775,"Dalaran"},
+    ["Krol'dok Stronghold"]={"KroldokStronghold","BlackrockSpire","BlackrockDepths"},
+    ["Alcaz Prison"]={"AlcazPrison","StormwindStockades",131870},
+    ["Blackmaw Hold"]={"BlackmawHold","BlackrockDepths"},
+    ["The Drowned City"]={"DrownedCity","BlackfathomDeeps"},
+    ["Dire Maul East"]={"DireMaulEast","DireMaul"},
+    ["Dire Maul West"]={"DireMaulWest","DireMaul"},
+    ["Dire Maul North"]={"DireMaulNorth","DireMaul"},
+    ["Stratholme: Living"]={"Stratholme"},
+    ["Stratholme: Undead"]={"Stratholme"},
+    ["Scarlet Monastery Graveyard"]={"ScarletMonastery2","ScarletMonastery","Monastery"},
+    ["Scarlet Monastery Library"]={"ScarletMonastery","ScarletMonastery2","Monastery"},
+    ["Scarlet Monastery Armory"]={"ScarletMonastery","ScarletMonastery2","Monastery"},
+    ["Scarlet Monastery Cathedral"]={"ScarletMonastery","ScarletMonastery2","Monastery"},
+    ["Hyjal Summit"]={"Hyjal","HyjalSummit","MountHyjal"},
+    ["Barrow Deeps"]={"BarrowDeeps","WailingCaverns"},
+    ["Onyxia's Lair"]={"OnyxiasLair","Onyxia"},
+}
+for name,entry in pairs(GambleInstanceCatalog.entries) do
+    entry.artCandidates={}
+    if entry.art then entry.artCandidates[#entry.artCandidates+1]=entry.art end
+    local compact=name:gsub("[^%w]","")
+    local choices=artwork[name] or {compact}
+    for _,choice in ipairs(choices) do
+        if type(choice)=='number' then entry.artCandidates[#entry.artCandidates+1]=choice
+        else
+            entry.artCandidates[#entry.artCandidates+1]='Interface\\Glues\\LoadingScreens\\LoadScreen'..choice
+            entry.artCandidates[#entry.artCandidates+1]='Interface\\LFGFrame\\LFGIcon-'..choice
+        end
+    end
+end
 GambleInstanceCatalog.families={
     {"Lower Blackrock Spire","Upper Blackrock Spire"},
     {"Stratholme: Living","Stratholme: Undead"},
@@ -51,7 +89,7 @@ function GambleInstanceCatalog:List(kind,level)
     local result={}
     for name,meta in pairs(self.entries) do
         if meta.kind==kind and GambleData and GambleData.instances[name] and #(GambleData.instances[name])>0 and not (GambleData.hiddenInstances or {})[name] then
-            local row={name=name,kind=kind,minLevel=meta.minLevel,maxLevel=meta.maxLevel,priority=meta.priority or 100,icon=meta.icon,art=meta.art,customArt=self.customArt[name]}
+            local row={name=name,kind=kind,minLevel=meta.minLevel,maxLevel=meta.maxLevel,priority=meta.priority or 100,icon=meta.icon,art=meta.art,artCandidates=meta.artCandidates,customArt=self.customArt[name]}
             row.band=level>=row.minLevel and level<=row.maxLevel and 0 or (level>row.maxLevel and 1 or 2)
             row.distance=row.band==1 and level-row.maxLevel or (row.band==2 and row.minLevel-level or 0)
             result[#result+1]=row

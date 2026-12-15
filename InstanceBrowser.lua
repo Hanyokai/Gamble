@@ -120,9 +120,17 @@ function B:Render(main,kind,selected,open,progress)
         if entry.customArt then
             local loaded=c.art:SetTexture(entry.customArt)
             if loaded~=false then c.art:SetVertexColor(1,1,1) else c.art:SetTexture('Interface\\FrameGeneral\\UI-Background-Rock') end
-        elseif entry.art and GetFileIDFromPath then
-            local ok,id=pcall(GetFileIDFromPath,entry.art)
-            if ok and type(id)=='number' and id>0 then c.art:SetTexture(id);c.art:SetVertexColor(1,1,1) end
+        else
+            for _,candidate in ipairs(entry.artCandidates or {entry.art}) do
+                local id=type(candidate)=='number' and candidate or nil
+                if not id and GetFileIDFromPath then
+                    local ok,value=pcall(GetFileIDFromPath,candidate)
+                    if ok and type(value)=='number' and value>0 then id=value end
+                end
+                if id and c.art:SetTexture(id)~=false then
+                    c.art:SetVertexColor(1,1,1);break
+                end
+            end
         end
         local first=(GambleData.instances[entry.name] or {})[1]
         if GambleBossPortraits and first then GambleBossPortraits:Set(c.face,{name=first.name,npcID=first.npcID,instanceName=entry.name}) else c.face:SetTexture(entry.icon) end
