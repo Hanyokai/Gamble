@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.98"
+local ADDON_VERSION = "0.19.99"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -284,6 +284,7 @@ local function Send(...)
     if not channel then return end
     local fields = { ... }
     local urgent=fields[1]=="OPEN" or fields[1]=="CONFIG" or fields[1]=="LOBBY_REQUEST" or fields[1]=="VERSION" or fields[1]=="VERSION_REPLY" or fields[1]=="PAYMENT_STATUS" or fields[1]=="JOIN" or fields[1]=="SERIES_JOIN_BEGIN"
+    urgent=urgent or fields[1]=="RANK_PICK_REQUEST" or fields[1]=="RANK_PICK_CONFIRMED" or fields[1]=="RANK_PICK_REJECTED" or fields[1]=="RANK_LIST_BEGIN" or fields[1]=="RANK_LIST_ROW" or fields[1]=="RANK_LIST_END" or fields[1]=="BET_READY" or fields[1]=="BET_READY_STATE"
     if not urgent and type(fields[1])=="string" and (fields[1]:sub(1,5)=="RANK_" or (GambleDamageBets.queue and #GambleDamageBets.queue>0)) and not GambleDamageBets.dispatching then
         GambleDamageBets:Queue(function()
             GambleDamageBets.dispatching=true
@@ -1500,13 +1501,13 @@ function Gamble:ApplyBossRankPick(a,bettor,index,token)
     if not a or a.mode~="BOSS_DAMAGE_SERIES" or not a.bosses[index] or GambleDamageBets:BossPickLocked(a,index) or not GambleDamageBets:Valid(a,token) then return false end
     local _,bet=FindBetKey(a,bettor); if not bet or not bet.picks then return false end
     bet.picks[index]={guid=token,name="Top 3"}
-    Send("RANK_PICK_CONFIRMED",a.id,bet.bettor,index,token)
+    Send("RANK_PICK_CONFIRMED",a.id,bet.bettor,index,token,a.bosses[index].name)
     if state.active==a and SamePlayer(bettor,PlayerName()) then state.seriesPicks[index]=bet.picks[index] end
     SaveSession(); self:Refresh(); return true
 end
 function Gamble:SubmitBossRankPick(a,index,token)
     if SamePlayer(a.host,PlayerName()) then return self:ApplyBossRankPick(a,PlayerName(),index,token)
-    else Send("RANK_PICK_REQUEST",a.id,index,token) end
+    else Send("RANK_PICK_REQUEST",a.id,index,token,a.bosses[index] and a.bosses[index].name or "") end
 end
 function Gamble:SendRankBossList(a)
     Send("RANK_LIST_BEGIN",a.id,#a.bosses)
@@ -3996,6 +3997,9 @@ end
 
 function Gamble:ApplySelectedPrediction()
     local a = state.active
+    -- Boss damage ranks use acknowledged per-boss updates. A second full-series
+    -- edit can overwrite these with older pending slots arriving later.
+    if a and a.mode=="BOSS_DAMAGE_SERIES" and not a.setupPending then return end
     state.seriesPicks=GambleDamageBets:PreparePicks(a,state.seriesPicks)
     if a and a.awaitingStart == false then return end
     if a and a.setupPending and SamePlayer(a.host, PlayerName()) then
@@ -4581,6 +4585,10 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
     end
     if command=="RANK_TARGET_REQUEST" or command=="RANK_PICK_REQUEST" then
         local a=FindWager(p[2]); local index=tonumber(p[3])
+        if a and command=="RANK_PICK_REQUEST" and p[5] and p[5]~="" then
+            index=nil
+            for i,boss in ipairs(a.bosses or {}) do if boss.name==p[5] then index=i;break end end
+        end
         if not a or a.mode~="BOSS_DAMAGE_SERIES" or a.result or not index or not a.bosses[index] or not SamePlayer(a.host,PlayerName()) or not IsInOurGroup(sender) then return end
         if command=="RANK_TARGET_REQUEST" then self:BroadcastBossRankTarget(a,index)
         elseif not self:ApplyBossRankPick(a,sender,index,p[4]) then Send("RANK_PICK_REJECTED",a.id,sender,index) end
@@ -4593,6 +4601,10 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             local index=tonumber(p[3]); if index and a.bosses[index] then GambleDamageBets:OpenBossPick(self,a,index) end
         elseif command=="RANK_PICK_CONFIRMED" and a.mode=="BOSS_DAMAGE_SERIES" then
             local index=tonumber(p[4]); local _,bet=FindBetKey(a,p[3])
+            if p[6] and p[6]~="" then
+                index=nil
+                for i,boss in ipairs(a.bosses or {}) do if boss.name==p[6] then index=i;break end end
+            end
             if index and a.bosses[index] and bet and GambleDamageBets:Valid(a,p[5]) then
                 bet.picks[index]={guid=p[5],name="Top 3"}
                 if state.active==a and SamePlayer(p[3],PlayerName()) then state.seriesPicks[index]=bet.picks[index] end
