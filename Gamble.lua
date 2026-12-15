@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.85"
+local ADDON_VERSION = "0.19.86"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -3233,7 +3233,7 @@ function Gamble:RefreshRunningCards(wagers)
         if GambleUIStyle then GambleUIStyle:BetCard(card,not wager.result) end
         local own = not wager.don and OwnBet(wager) or nil
         local cardTitle = WagerLabel(wager)
-        if wager.mode~="ITEM_DROP" and not wager.don and not IsBossSeries(wager.mode) and wager.bossName and wager.bossName ~= "" then
+        if wager.mode~="ITEM_DROP" and wager.mode~="NEXT_BOSS" and not wager.don and not IsBossSeries(wager.mode) and wager.bossName and wager.bossName ~= "" then
             cardTitle = cardTitle .. " – " .. wager.bossName
         end
         card.title:SetText(cardTitle)
