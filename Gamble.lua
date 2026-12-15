@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.95"
+local ADDON_VERSION = "0.19.96"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2885,6 +2885,10 @@ function Gamble:RefreshRoster()
             else b.text:SetJustifyH("LEFT");b.meta:Show() end
         end
         b:SetScript("OnClick", function(button)
+            local wager=state.active
+            if wager and wager.mode=="BOSS_DAMAGE_SERIES" and not SamePlayer(wager.host,PlayerName()) and not OwnBet(wager) then
+                Print("Join the game and pay your stake before choosing rankings."); return
+            end
             if state.active and GambleDamageBets:IsMode(state.active.mode) then
                 GambleDamageBets:Choose(Gamble,state,button.member)
                 Gamble:ApplySelectedPrediction(); Gamble:Refresh(); return
@@ -3829,7 +3833,7 @@ function Gamble:Refresh()
             self.actionButton:SetText(state.pendingJoin and "Reopen Trade" or "Join & Pay Stake")
         end
         self.actionButton:Enable()
-        if IsBossSeries(a.mode) and not SeriesPicksComplete(state.seriesPicks, a.bosses) then self.actionButton:Disable() end
+        if IsBossSeries(a.mode) and a.mode~="BOSS_DAMAGE_SERIES" and not SeriesPicksComplete(state.seriesPicks, a.bosses) then self.actionButton:Disable() end
         if not IsBossSeries(a.mode) and not state.selectedGUID then self.actionButton:Disable(); self.actionButton:SetText("Choose Prediction First") end
         if ownBet and enteredStake < ownBet.stake then
             self.actionButton:Disable(); self.actionButton:SetText("At least " .. Money(ownBet.stake))
@@ -4129,6 +4133,10 @@ function Gamble:PrimaryAction()
                 Print("Your prediction was changed.")
             end
         else
+            if a.mode=="BOSS_DAMAGE_SERIES" and not previousBet then
+                state.seriesPicks={}
+                for i=1,#a.bosses do state.seriesPicks[i]={guid="RANK_PENDING",name="No prediction"} end
+            end
             if IsBossSeries(a.mode) and not SeriesPicksComplete(state.seriesPicks, a.bosses) then Print("Complete all boss predictions."); return end
             local additionalStake = previousBet and (stake - previousBet.stake) or stake
             state.pendingJoin = { id = a.id, host = a.host, targetGUID = state.selectedGUID, targetName = state.selectedName, stake = additionalStake, totalStake = stake, picks = IsBossSeries(a.mode) and state.seriesPicks or nil }
@@ -4722,6 +4730,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             end
             SetPaymentStatus(a, sender, "PENDING")
             if SamePlayer(PlayerName(), a.host) then
+                Send("PAYMENT_STATUS",a.id,sender,"PENDING")
                 state.escrowRequests[sender] = { bettor = sender, targetGUID = p[3], targetName = p[4], stake = floor(additionalStake), totalStake = floor(stake), id = a.id }
                 Print(sender .. " wants to participate with a total stake of " .. Money(stake) .. " and is now paying " .. Money(additionalStake) .. ".")
             end
@@ -4744,6 +4753,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             local received=a.confirmedDeposits and a.confirmedDeposits[CanonicalPlayerName(sender)]
             SetPaymentStatus(a, sender, received and received.total>=totalStake and "PAID" or "PENDING")
             if SamePlayer(PlayerName(), a.host) then
+                Send("PAYMENT_STATUS",a.id,sender,received and received.total>=totalStake and "PAID" or "PENDING")
                 local existing = state.escrowRequests[sender]
                 if not existing and received and received.total>=totalStake then existing=received.request;state.escrowRequests[sender]=existing end
                 if not existing or existing.id ~= a.id or existing.totalStake ~= floor(totalStake) then
@@ -4751,6 +4761,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
                 end
                 self:BindEscrowTrade(sender, state.escrowRequests[sender])
             end
+            SaveSession()
             self:Refresh()
         end
     elseif command == "SERIES_JOIN_PICK" then
@@ -4769,20 +4780,23 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             end
         end
     elseif command == "SERIES_EDIT_BEGIN" then
-        local a, totalStake, additionalStake, count = state.active, tonumber(p[3]), tonumber(p[4]), tonumber(p[5]); local oldBet = a and a.bets[sender]
+        local a, totalStake, additionalStake, count = FindWager(p[2]), tonumber(p[3]), tonumber(p[4]), tonumber(p[5]); local _,oldBet = FindBetKey(a,sender)
         if a and oldBet and IsBossSeries(a.mode) and p[2] == a.id and SamePlayer(PlayerName(), a.host) and not a.result and additionalStake == 0 and totalStake == oldBet.stake and count == #a.bosses then
             state.seriesIncoming["EDIT:" .. sender] = { bettor = sender, stake = totalStake, picks = {}, expected = count, id = a.id, edit = true }
         end
     elseif command == "SERIES_EDIT_PICK" then
         local index = tonumber(p[3]); local incoming = state.seriesIncoming["EDIT:" .. sender]
-        if incoming and p[2] == incoming.id and index and ValidPrediction(state.active,p[4]) then
+        local wager=incoming and FindWager(incoming.id)
+        if incoming and wager and p[2] == incoming.id and index and ValidPrediction(wager,p[4]) then
             incoming.picks[index] = { guid = p[4], name = p[5] }
             local complete = true; for i = 1, incoming.expected do if not incoming.picks[i] then complete = false; break end end
             if complete then
+                local previousActive=state.active;state.active=wager
                 if AddSeriesBet(sender, incoming.picks, incoming.stake) then
                     Send("SERIES_BET_BEGIN", incoming.id, sender, incoming.stake, incoming.expected)
                     for i, pick in ipairs(incoming.picks) do Send("SERIES_BET_PICK", incoming.id, sender, i, pick.guid, pick.name) end
                 end
+                state.active=previousActive
                 state.seriesIncoming["EDIT:" .. sender] = nil; self:Refresh()
             end
         end
@@ -4842,9 +4856,10 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             end
         end
     elseif command == "PAYMENT_STATUS" then
-        local a = state.active
+        local a = FindWager(p[2])
         if a and p[2] == a.id and SamePlayer(sender, a.host) and p[3] then
             if p[4] == "CANCELLED" then ClearPaymentStatus(a, p[3]) else SetPaymentStatus(a, p[3], p[4]) end
+            SaveSession()
             self:Refresh()
         end
     elseif command == "LOCK" then
