@@ -2,6 +2,12 @@
 GambleUIStyle = {}
 local Style = GambleUIStyle
 local NativeCreateFrame = CreateFrame
+Style.FreeModeText="|TInterface\\Icons\\INV_ValentinesCandy:14:14:0:0|t Pussy Mode"
+function Style:PlayerGrid(count,width)
+    local columns=count>=20 and 5 or (count>5 and 2 or 1)
+    local height=columns>1 and 42 or 30
+    return {columns=columns,width=(width-(columns-1)*2)/columns,height=height,step=height+2,rows=math.ceil(count/columns)}
+end
 function Style:ScrollList(scroll,content)
     if ScrollUtil and ScrollUtil.InitScrollFrameWithScrollBar then
         local bar=NativeCreateFrame("EventFrame",nil,scroll,"MinimalScrollBar")

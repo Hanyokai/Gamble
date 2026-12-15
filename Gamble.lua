@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.89"
+local ADDON_VERSION = "0.19.91"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -185,6 +185,7 @@ local function RestoreSession()
     state.active = saved.activeID and FindWager(saved.activeID) or nil
     state.restoringSession = true
     for _, wager in ipairs(state.wagers) do
+        if wager.testMode and GambleLocalTest then GambleLocalTest:Register(wager.id);GambleLocalTest:GuardBank() end
         wager.paymentStatus = wager.paymentStatus or {}
         if wager.host then wager.paymentStatus[wager.host] = "PAID" end
         for _, bet in pairs(wager.bets or {}) do if bet.bettor then wager.paymentStatus[bet.bettor] = "PAID" end end
@@ -272,6 +273,9 @@ local function Channel()
 end
 
 local function Send(...)
+    if GambleLocalTest then
+        for i=2,select('#',...) do if GambleLocalTest:IsWager(select(i,...)) then return true end end
+    end
     local channel = Channel()
     if not channel then return end
     local fields = { ... }
@@ -370,6 +374,9 @@ local function BuildRoster()
                 end
             end
         end
+    end
+    if state.active and state.active.testMode then
+        for _,fake in ipairs(state.active.testPlayers or {}) do state.roster[#state.roster+1]=fake end
     end
     table.sort(state.roster, function(a, b) return a.name < b.name end)
 end
@@ -1340,11 +1347,13 @@ local function NewActive(id, host, minimum, targetGUID, targetName, hostStake, m
 end
 
 local function AnnounceWager(a)
+    if a and a.testMode then return end
     if a and a.result and a.result.cancelled and SamePlayer(a.host, PlayerName()) then Send("CANCEL_FINAL", a.id); return end
     if not a or a.result or not SamePlayer(a.host, PlayerName()) then return end
     local hostBet
     for _, bet in pairs(a.bets or {}) do if SamePlayer(bet.bettor, a.host) then hostBet = bet; break end end
     Send("OPEN", VERSION, a.id, a.mode, a.bossName or "", a.bossEncounterID or "", a.context or "", hostBet and hostBet.targetGUID or "", hostBet and hostBet.targetName or "", hostBet and hostBet.stake or a.minimum)
+    if a.mode=="DAMAGE_RACE" and a.locked and a.damageEndsAt and a.damageDuration then Send("DMG_START",a.id,a.damageDuration,a.damageEndsAt) end
     if a.mode == "BOSS_DAMAGE_SERIES" then Gamble:SendRankBossList(a) end
     if IsBossSeries(a.mode) and hostBet and hostBet.picks then
         Send("SERIES_BET_BEGIN", a.id, a.host, hostBet.stake, #hostBet.picks)
@@ -2042,7 +2051,7 @@ function Gamble:CreateUI()
     end, Print)
 
     local settings = CreateFrame("Frame", "GambleSettingsFrame", UIParent, "BasicFrameTemplateWithInset")
-    settings:SetSize(430,170); settings:SetPoint("CENTER"); settings:SetFrameStrata("DIALOG")
+    settings:SetSize(430,215); settings:SetPoint("CENTER"); settings:SetFrameStrata("DIALOG")
     settings:SetClampedToScreen(true); settings:SetMovable(true); settings:EnableMouse(true); settings:RegisterForDrag("LeftButton")
     settings:SetScript("OnDragStart", settings.StartMoving); settings:SetScript("OnDragStop", settings.StopMovingOrSizing)
     settings.TitleText:SetText("Gamble - Settings")
@@ -2058,6 +2067,9 @@ function Gamble:CreateUI()
     local settingsHint = settings:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     settingsHint:SetPoint("TOPLEFT", 22, -112); settingsHint:SetPoint("TOPRIGHT", -22, -112); settingsHint:SetJustifyH("CENTER")
     settingsHint:SetText("When disabled, new bets remain visible without opening  to invitation.")
+    local testButton=MakeButton(settings,200,26,"Open Local Participant Test")
+    testButton:SetPoint("BOTTOM",0,18)
+    testButton:SetScript("OnClick",function() if GambleLocalTest then GambleLocalTest:Open(Gamble) end end)
     autoPopup:SetScript("OnClick", function(button)
         GambleDB.settings = GambleDB.settings or {}
         GambleDB.settings.autoWagerPopup = button:GetChecked() and true or false
@@ -2137,6 +2149,129 @@ local function WinnerEntries(a)
     end
     table.sort(entries, function(left, right) return left.name < right.name end)
     return entries
+end
+
+function Gamble:AddLocalTestPlayer()
+    local t=GambleLocalTest
+    if not t then return nil,"Local test module unavailable." end
+    if self.uiTab=="DON_DETAIL" and GambleDON then
+        local name,reason=GambleDON:AddManualTestPlayer()
+        if name then t.kind="DON" end
+        return name,reason
+    elseif self.uiTab=="RPS_DETAIL" and GambleRPS then
+        local name,reason=GambleRPS:AddManualTestPlayer()
+        if name then t.kind="RPS" end
+        return name,reason
+    end
+    local a=state.active
+    if not a or not SamePlayer(a.host,PlayerName()) or a.locked or a.result or a.awaitingStart==false then return nil,"Open your own unstarted wager first." end
+    if not a.testMode then
+        if #state.payments>0 then return nil,"Settle outstanding real payments before starting a local test." end
+        for _,wager in ipairs(state.wagers) do
+            if not wager.testMode and not wager.result then
+                for _,bet in pairs(wager.bets or {}) do if not SamePlayer(bet.bettor,PlayerName()) then return nil,"Use a host-only lobby for local testing; real participants are already present." end end
+            end
+        end
+        local function copy(value)
+            if type(value)~="table" then return value end
+            local out={};for k,v in pairs(value) do out[k]=copy(v) end;return out
+        end
+        a=copy(a);a.id="GAMBLE-LOCAL-TEST-"..time().."-"..math.random(1000,9999)
+        a.testMode=true;a.testPlayers={};a.testDrafts={};a.testChoices={}
+        a.readyStatus={};a.createdAt=time()
+        t:Register(a.id);t:GuardBank()
+        state.wagers[#state.wagers+1]=a;state.active=a;self.detailWagerID=a.id;self.uiTab="DETAIL"
+    end
+    a.testPlayers=a.testPlayers or {};a.testDrafts=a.testDrafts or {};a.testChoices=a.testChoices or {}
+    local count=0;for _ in pairs(a.snapshot) do count=count+1 end
+    if count>=40 then return nil,"The local test already has 40 selectable players." end
+    local i=#a.testPlayers+1
+    local fake={name="TestBot"..i,guid="Player-LOCALTEST-"..i,unit="localtest"..i,class="PRIEST",online=true,level=60}
+    a.testPlayers[i]=fake;a.snapshot[fake.guid]={name=fake.name,class=fake.class,online=true,level=60}
+    t.kind="MAIN";t.wagerID=a.id
+    SaveSession();self:Refresh();return fake.name
+end
+function Gamble:CycleLocalTestPlayer(current,delta)
+    local t=GambleLocalTest
+    local list={}
+    if t.kind=="DON" and GambleDON then list=GambleDON:GetManualTestPlayers()
+    elseif t.kind=="RPS" and GambleRPS then list=GambleRPS:GetManualTestPlayers()
+    else local a=FindWager(t.wagerID);for _,p in ipairs(a and a.testPlayers or {}) do list[#list+1]=p.name end end
+    if #list==0 then return end
+    local index=1;for i,name in ipairs(list) do if name==current then index=i end end
+    return list[((index-1+delta)%#list)+1]
+end
+function Gamble:GetLocalTestView(name)
+    local t=GambleLocalTest
+    if t.kind=="DON" and GambleDON then return GambleDON:GetManualTestView(name)
+    elseif t.kind=="RPS" and GambleRPS then return GambleRPS:GetManualTestView(name) end
+    local a=FindWager(t.wagerID)
+    if not a or not a.testMode or not name then return end
+    local bet;for _,entry in pairs(a.bets) do if entry.bettor==name then bet=entry end end
+    local options={}
+    if a.mode=="ITEM_DROP" then for _,item in ipairs(a.lootItems or state.lootItems) do options[#options+1]={guid="ITEM:"..item.id,name=item.link or item.name} end
+    elseif IsEncounterBetMode(a.mode) then for _,option in ipairs(GambleEncounterTracker:GetOptions(a.mode)) do options[#options+1]={guid="OPT:"..option.key,name=option.label} end
+    else for guid,p in pairs(a.snapshot) do options[#options+1]={guid=guid,name=p.name} end;table.sort(options,function(x,y) return x.name<y.name end) end
+    local pick=(a.testChoices or {})[name]
+    local ready=GambleReadyCheck:IsReady(a,name,SamePlayer)
+    return {player=name,title=WagerLabel(a),mode=a.mode,status=a.result and ("Result: "..a.result.name) or (a.awaitingStart~=false and "LOBBY" or "RUNNING"),locked=a.locked or a.awaitingStart==false or a.result~=nil,ready=ready,cancel=a.cancelVote~=nil,
+        detail=(a.bosses and a.bosses[state.seriesStep] and (a.bosses[state.seriesStep].name.."\n") or "").."Your prediction: "..(pick and pick.name or bet and bet.targetName or "not selected").."\nStake: "..Money(a.minimum).." · "..(bet and "PAID (simulated)" or "not joined"),options=options}
+end
+function Gamble:LocalTestAction(name,action,option)
+    local t=GambleLocalTest
+    if t.kind=="DON" and GambleDON then return GambleDON:ManualTestAction(name,action,option)
+    elseif t.kind=="RPS" and GambleRPS then return GambleRPS:ManualTestAction(name,action,option) end
+    local a=FindWager(t.wagerID)
+    if not a or not a.testMode or not name then return end
+    local fake;for _,p in ipairs(a.testPlayers or {}) do if p.name==name then fake=p end end
+    if not fake then return end
+    state.active=a;self.uiTab="DETAIL";self.detailWagerID=a.id
+    if action=="settle" then
+        for i=#state.payments,1,-1 do if state.payments[i].wagerID==a.id then table.remove(state.payments,i) end end
+    elseif action=="choose" and not a.locked and not a.result and a.awaitingStart~=false then
+        local pick=option
+        if GambleDamageBets:IsMode(a.mode) then
+            local key=name..":"..state.seriesStep
+            local draft=a.testDrafts[key] or {};a.testDrafts[key]=draft
+            for i=#draft,1,-1 do if draft[i]==option.guid then table.remove(draft,i) end end
+            if #draft>=GambleDamageBets:Places(a) then wipe(draft) end
+            draft[#draft+1]=option.guid
+            pick={guid="RANK:"..table.concat(draft,","),name="Top "..#draft}
+        end
+        a.testChoices[name]=pick
+    elseif action=="submit" and not a.locked and not a.result and a.awaitingStart~=false then
+        local pick=a.testChoices[name]
+        if not pick then return end
+        local accepted
+        if IsBossSeries(a.mode) then
+            local existing
+            for _,b in pairs(a.bets) do if b.bettor==name then existing=b end end
+            a.testSeriesDrafts=a.testSeriesDrafts or {}
+            local picks=existing and existing.picks or a.testSeriesDrafts[name] or {}
+            a.testSeriesDrafts[name]=picks
+            picks[state.seriesStep]={guid=pick.guid,name=pick.name}
+            accepted=AddSeriesBet(name,picks,a.minimum)
+        else accepted=AddBet(name,pick.guid,pick.name,a.minimum) end
+        if accepted then SetPaymentStatus(a,name,"PAID");a.readyStatus[name]=false end
+    elseif action=="ready" then
+        if a.cancelVote and a.cancelVote.voters[name]==false then
+            a.cancelVote.voters[name]=true;a.cancelVote.accepted=a.cancelVote.accepted+1
+            if a.cancelVote.accepted>=a.cancelVote.required then FinalizeCancel(false) end
+        else GambleReadyCheck:Set(a,name,not GambleReadyCheck:IsReady(a,name,SamePlayer),SamePlayer) end
+    elseif action=="result" and not a.result then
+        local pick=a.testChoices[name];if not pick then return end
+        a.awaitingStart=false;a.locked=true
+        if a.mode=="ITEM_DROP" then FinalizeItemDrop(tonumber(pick.guid:match("ITEM:(%d+)")),true)
+        elseif a.mode=="LAST_MAN_STANDING" then FinalizeLMS({pick.guid},false,true)
+        elseif IsEncounterBetMode(a.mode) then FinalizeEncounterBet(a,pick.guid,"Simulated result",0,pick.name,0,true)
+        elseif GambleDamageBets:IsMode(a.mode) then
+            local ranking={};for i,guid in ipairs(GambleDamageBets:Decode(pick.guid)) do ranking[i]={[guid]=true} end
+            if a.mode=="DAMAGE_RACE" then a.rankResults={[1]=ranking};self:FinishRankDamage(a,false,nil,false)
+            else self:RecordBossDamage(a,state.seriesStep,ranking) end
+        elseif a.mode=="BOSS_SERIES" then a.seriesResults[state.seriesStep]={guid=pick.guid,name=pick.name};if SeriesComplete(a) then FinalizeSeries() end
+        else Resolve(pick.guid,pick.name,true) end
+    end
+    SaveSession();self:Refresh()
 end
 
 function Gamble:RecordRating()
@@ -2571,6 +2706,9 @@ function Gamble:RefreshRoster()
         end
         table.sort(entries, function(left, right) return tostring(left.name) < tostring(right.name) end)
     end
+    local playerCount=0
+    if not itemMode and not optionMode then for _,member in ipairs(entries) do if member.unit then playerCount=playerCount+1 end end end
+    local playerGrid=GambleUIStyle:PlayerGrid(playerCount,435)
     for _, member in ipairs(entries) do
         if itemMode or optionMode or member.unit then
         shown = shown + 1
@@ -2592,7 +2730,11 @@ function Gamble:RefreshRoster()
         local rowStep=itemMode and 42 or 34
         local rosterWidth=(self.frame.GetWidth and self.frame:GetWidth() or 520)-32
         local rowInset=itemMode and 0 or (rosterWidth-435)/2
-        b:ClearAllPoints(); b:SetPoint("TOPLEFT", rowInset, -(shown - 1) * rowStep); b:SetHeight(itemMode and 38 or 30)
+        b:ClearAllPoints()
+        if not itemMode and not optionMode then
+            b:SetPoint("TOPLEFT",rowInset+((shown-1)%playerGrid.columns)*(playerGrid.width+2),-floor((shown-1)/playerGrid.columns)*playerGrid.step)
+            b:SetSize(playerGrid.width,playerGrid.height)
+        else b:SetPoint("TOPLEFT",rowInset,-(shown-1)*rowStep);b:SetSize(435,itemMode and 38 or 30) end
         b:Show(); b.member = member; b.gambleRankPlace=nil
         if b.itemIcon then b.itemIcon:Hide() end
         b.text:ClearAllPoints(); b.meta:ClearAllPoints()
@@ -2671,6 +2813,18 @@ function Gamble:RefreshRoster()
             local unavailable = state.active and state.active.mode == "LAST_MAN_STANDING" and member.online == false
             if unavailable then b.text:SetText(DisplayName(member.name) .. " |cff777777[offline]|r"); b:Disable() else b:Enable() end
             b:SetScript("OnEnter", nil); b:SetScript("OnLeave", nil)
+            b.selection:ClearAllPoints();b.selection:SetPoint("RIGHT",-10,0)
+            if playerGrid.columns>1 then
+                b.text:ClearAllPoints();b.text:SetPoint("TOPLEFT",8,-5);b.text:SetPoint("TOPRIGHT",-5,-5);b.text:SetJustifyH("CENTER");b.text:SetWordWrap(false)
+                b.meta:ClearAllPoints();b.meta:SetPoint("BOTTOM",0,4)
+                b.selection:ClearAllPoints();b.selection:SetPoint("BOTTOM",0,4)
+                b.meta:SetShown(not selected)
+                b:SetScript("OnEnter",function(button)
+                    GameTooltip:SetOwner(button,"ANCHOR_RIGHT");GameTooltip:SetText(button.member.name)
+                    GameTooltip:AddLine(button.member.online==false and "Offline" or "Online",1,1,1);GameTooltip:Show()
+                end)
+                b:SetScript("OnLeave",function() GameTooltip:Hide() end)
+            else b.text:SetJustifyH("LEFT");b.meta:Show() end
         end
         b:SetScript("OnClick", function(button)
             if state.active and GambleDamageBets:IsMode(state.active.mode) then
@@ -2708,7 +2862,7 @@ function Gamble:RefreshRoster()
         end)
         end
     end
-    self.rosterContent:SetHeight(max(1, shown * (itemMode and 42 or 34)))
+    self.rosterContent:SetHeight(max(1,(not itemMode and not optionMode) and playerGrid.rows*playerGrid.step or shown*(itemMode and 42 or 34)))
 end
 
 function Gamble:HasInstanceProgress(name)
@@ -3182,6 +3336,18 @@ function Gamble:RefreshSideSelection()
     if self.ratingButton and self.ratingButton.SetChecked then self.ratingButton:SetChecked(self.ratingButton.gambleSideHovered or ratingOpen or false) end
 end
 
+function Gamble:DamageRaceTimeText(wager,now)
+    local duration=tonumber(wager.damageDuration) or ((tonumber(tostring(wager.context or ""):match("Duration: (%d+)")) or 1)*60)
+    if wager.result then return "Damage Race finished" end
+    if wager.locked and wager.damageEndsAt then
+        now=now or (GetServerTime and GetServerTime() or time())
+        local remaining=max(0,math.ceil(wager.damageEndsAt-now))
+        local endTime=date and date("%H:%M:%S",wager.damageEndsAt) or tostring(wager.damageEndsAt)
+        return "Ends at "..endTime.." · "..string.format("%02d:%02d",floor(remaining/60),remaining%60).." remaining"
+    end
+    return "Duration: "..string.format("%02d:%02d",floor(duration/60),duration%60).." · starts with the host"
+end
+
 function Gamble:RefreshRunningCards(wagers)
     local frameWidth=self.frame.GetWidth and self.frame:GetWidth() or 520
     local listWidth=max(440,frameWidth-56)
@@ -3223,6 +3389,11 @@ function Gamble:RefreshRunningCards(wagers)
             card:SetScript("OnEnter",function(self) self.gambleHovered=true;if GambleUIStyle and self.wager then GambleUIStyle:BetCard(self,not self.wager.result) end end)
             card:SetScript("OnLeave",function(self) self.gambleHovered=false;if GambleUIStyle and self.wager then GambleUIStyle:BetCard(self,not self.wager.result) end end)
             card:SetScript("OnHide",function(self) self.gambleHovered=false end)
+            card:SetScript("OnUpdate",function(self,elapsed)
+                if not self.wager or self.wager.mode~="DAMAGE_RACE" then return end
+                self.clockElapsed=(self.clockElapsed or 0)+elapsed
+                if self.clockElapsed>=1 then self.clockElapsed=0;self.context:SetText(Gamble:DamageRaceTimeText(self.wager)) end
+            end)
             card:SetScript("OnClick", function(self)
                 Gamble:ShowWagerDetails(self.wager)
             end)
@@ -3236,7 +3407,7 @@ function Gamble:RefreshRunningCards(wagers)
         if wager.mode~="ITEM_DROP" and wager.mode~="NEXT_BOSS" and not wager.don and not IsBossSeries(wager.mode) and wager.bossName and wager.bossName ~= "" then
             cardTitle = cardTitle .. " – " .. wager.bossName
         end
-        card.title:SetText(cardTitle)
+        card.title:SetText((wager.testMode and "[LOCAL TEST] " or "")..cardTitle)
         local instance=wager.instanceName
         if not card.instance then
             card.instance=card:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
@@ -3248,15 +3419,16 @@ function Gamble:RefreshRunningCards(wagers)
         card.pick:ClearAllPoints();card.pick:SetPoint("TOPLEFT",14,contextY-20);card.pick:SetPoint("TOPRIGHT",-14,contextY-20)
         if wager.rps then
             card.context:SetText(wager.context or "Mehrspieler")
-            card.pick:SetText(wager.minimum==0 and "Pussy Mode" or ("Einsatz pro Spieler: "..Money(wager.minimum)))
+            card.pick:SetText(wager.minimum==0 and GambleUIStyle.FreeModeText or ("Stake per player: "..Money(wager.minimum)))
         elseif wager.don then
             card.context:SetText(wager.context or "Multiplayer dice game")
-            card.pick:SetText(wager.summary or "")
+            card.pick:SetText(wager.minimum==0 and GambleUIStyle.FreeModeText or wager.summary or "")
         else
             card.context:SetText((wager.bossName and wager.bossName ~= "" and ("Boss: " .. wager.bossName)) or (wager.context and wager.context ~= "" and wager.context) or "Boss: auto-detect")
             local prediction=own and (own.targetName and (wager.mode=="ITEM_DROP" and own.targetName or DisplayName(own.targetName)) or "Boss series selected") or "not joined"
             card.pick:SetText("Your prediction: " .. prediction .. "\n\nStake: " .. Money(own and own.stake or wager.minimum))
         end
+        if wager.mode=="DAMAGE_RACE" then card.context:SetText(self:DamageRaceTimeText(wager)) end
         card.age:SetText("Age: " .. FormatDuration(time() - WagerStartedAt(wager)))
         if wager.result then
             card.running:SetText("|cff85898dFINISHED|r")
@@ -3949,6 +4121,10 @@ StaticPopupDialogs.GAMBLE_CANCEL_REQUEST = {
 }
 
 function Gamble:PayNext()
+    if state.active and state.active.testMode then
+        for i=#state.payments,1,-1 do if state.payments[i].wagerID==state.active.id then table.remove(state.payments,i) end end
+        SaveSession();self:Refresh();Print("LOCAL TEST: virtual payouts settled. No gold was traded.");return
+    end
     local payment = self:GetGroupedPayment()
     if not payment then Print("No pending payment."); return end
     Print("Pending payout: Trade with " .. payment.name .. " and pay exactly " .. Money(payment.amount) .. ". Both players must accept the trade.")
@@ -4119,6 +4295,10 @@ function Gamble:CompletePayoutTrade()
 end
 
 function Gamble:OnAddonMessage(prefix, message, channel, sender)
+    if GambleLocalTest and type(message)=="string" then
+        local id=message:match("^[^\t]+\t([^\t]+)")
+        if GambleLocalTest:IsWager(id) then return end
+    end
     if prefix ~= PREFIX then return end
     if channel ~= "PARTY" and channel ~= "RAID" and channel ~= "INSTANCE_CHAT" then return end
     local p = Split(message); local command = p[1]

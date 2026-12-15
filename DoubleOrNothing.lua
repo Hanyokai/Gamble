@@ -482,7 +482,7 @@ ShowWinnerPopup = function()
     ui.pendingWinnerPopup = nil
     GambleTradeAction:Prepare(ui.winnerTrade)
     ui.winnerFrame.name:SetText("|cffffd100WINNER: " .. ShortName(session.winner) .. "|r")
-    ui.winnerFrame.amount:SetText(session.stake==0 and "Pussy Mode" or ("Winnings: " .. Money(WinnerAmount())))
+    ui.winnerFrame.amount:SetText(session.stake==0 and (GambleUIStyle and GambleUIStyle.FreeModeText or "Pussy Mode") or ("Winnings: " .. Money(WinnerAmount())))
     if session.stake==0 then ui.winnerTrade:Hide() end
     ui.winnerFrame.rounds:SetText("Rounds played: " .. tostring(session.round or 0))
     ui.winnerFrame:Show(); ui.winnerFrame:Raise()
@@ -566,7 +566,7 @@ function DON:CreateGame()
     session.players[Key(me)] = { name = me, ready = true, paid = true, active = true, connected = true, joinedAt = time() }
     local bankOK, bankReason = SyncBankSession()
     if not bankOK then session = nil; Print("BET BLOCKED – " .. tostring(bankReason)); Save(); Refresh(); return end
-    Save(); BroadcastState(); Refresh(); Print(stake==0 and "Lobby opened — Pussy Mode. No deposits required." or "Lobby opened. The host stake is reserved in the pot.")
+    Save(); BroadcastState(); Refresh(); Print(stake==0 and ("Lobby opened — "..(GambleUIStyle and GambleUIStyle.FreeModeText or "Pussy Mode")..". No deposits required.") or "Lobby opened. The host stake is reserved in the pot.")
     self:ShowDetails()
 end
 
@@ -648,6 +648,7 @@ function DON:AddTestPlayer()
     Save(); Refresh(); Print("LOCAL TEST — TestBot is ready. No group messages or gold."); return true
 end
 function DON:RunTestBot()
+    if session and session.testManual then return end
     if not session or not session.testBot or not IsHost() or session.status~="RUNNING" then return end
     local bot=Participant("TestBot")
     if not bot or not bot.active or bot.roll then return end
@@ -659,6 +660,29 @@ function DON:RunTestBot()
         if DON.botPending==id then DON.botPending=nil end
         if session==wager and session.status=="RUNNING" and session.round==round then RecordRoll("TestBot",math.random(1,100)) end
     end)
+end
+function DON:AddManualTestPlayer()
+    if not IsHost() or not session or session.status~="LOBBY" or session.stake~=0 then return nil,"Open your own free DoN lobby for local testing." end
+    for _,p in pairs(session.players) do if not SamePlayer(p.name,session.host) and not p.localTest then return nil,"Use a host-only lobby; real participants are present." end end
+    local i=PlayerCount();if i>=40 then return nil,"Maximum 40 local players." end
+    local name="TestBot"..i
+    session.testBot=true;session.testManual=true;session.maxPlayers=40
+    session.players[Key(name)]={name=name,localTest=true,ready=false,paid=true,active=true,connected=true,points=0,joinedAt=time()}
+    Save();Refresh();return name
+end
+function DON:GetManualTestPlayers()
+    local list={};for _,p in pairs(session and session.players or {}) do if p.localTest then list[#list+1]=p.name end end;table.sort(list);return list
+end
+function DON:GetManualTestView(name)
+    local p=session and Participant(name)
+    if not session or not session.testManual or not p or not p.localTest then return end
+    return {player=name,title="Double or Nothing",mode="DOUBLE_OR_NOTHING",status=session.status,ready=p.ready,locked=session.status~="LOBBY",detail="Round: "..session.round.."/"..session.maxRounds.." · Points: "..p.points.."\nYour roll: "..(p.roll or "waiting")..(session.winner and ("\nWinner: "..session.winner) or ""),options={}}
+end
+function DON:ManualTestAction(name,action)
+    local p=session and Participant(name)
+    if not session or not session.testManual or not IsHost() or not p or not p.localTest then return end
+    if action=="ready" and session.status=="LOBBY" then p.ready=not p.ready;Save();Refresh()
+    elseif action=="roll" then RecordRoll(name,math.random(1,100)) end
 end
 function DON:PreparePayout()
     if not IsHost() or not session or session.status ~= "PAYOUT" or session.payoutDone then return end
@@ -1088,7 +1112,7 @@ function DON:GetRunningCard()
     if not session or (session.status ~= "LOBBY" and session.status ~= "RUNNING" and session.status ~= "PAYOUT") then return nil end
     local me = Participant(PlayerName())
     return {
-        id = "DON:" .. session.id, mode = "DOUBLE_OR_NOTHING", don = true, createdAt = session.createdAt or tonumber(tostring(session.id):match("^(%d+)")),
+        id = "DON:" .. session.id, mode = "DOUBLE_OR_NOTHING", don = true, minimum=session.stake, createdAt = session.createdAt or tonumber(tostring(session.id):match("^(%d+)")),
         context = StatusText(session.status) .. " · Round " .. tostring(session.round or 0) .. "/" .. tostring(session.maxRounds or 5) .. " · " .. PlayerCount() .. " players",
         summary = "Stake: " .. Money(session.stake) .. "    Pot: " .. Money(Pot()) .. (me and ("    " .. (me.active and "ACTIVE" or "OUT")) or "    not joined"),
     }
@@ -1159,12 +1183,12 @@ function DON:RenderEmbedded(main, creationMode)
     ui.embeddedConfig:SetShown(not activeSession)
     ui.embeddedGame:SetShown(activeSession and true or false)
     ui.embeddedHeading:SetText(activeSession and ("Double or Nothing — " .. StatusText(session.status)) or "Create Double or Nothing")
-    ui.embeddedSub:SetText(activeSession and ("Bank: " .. ClassColor(session.host) .. ShortName(session.host) .. "|r") or "Set the stake per player.")
+    ui.embeddedSub:SetText(activeSession and ("Bank: " .. ClassColor(session.host) .. ShortName(session.host) .. "|r") or ("Set the stake per player. Empty or 0 = "..(GambleUIStyle and GambleUIStyle.FreeModeText or "Pussy Mode")))
     ui.embCreate:SetEnabled(true)
     if not activeSession then main.frame:SetHeight(600); return end
 
     local me = Participant(PlayerName())
-    ui.embMeta:SetText("Pot: " .. Money(Pot()) .. "    Stake: " .. Money(session.stake) .. "    Round: " .. (session.round or 0) .. "/" .. (session.maxRounds or 5) .. "    Players: " .. PlayerCount())
+    ui.embMeta:SetText("Pot: " .. Money(Pot()) .. "    " .. (session.stake==0 and (GambleUIStyle and GambleUIStyle.FreeModeText or "Pussy Mode") or "Stake: "..Money(session.stake)) .. "    Round: " .. (session.round or 0) .. "/" .. (session.maxRounds or 5) .. "    Players: " .. PlayerCount())
     for _, button in ipairs({ ui.embJoin, ui.embLeave, ui.embReady, ui.embStart, ui.embRoll, ui.embPayout, ui.embAbort }) do button:Hide() end
     if session.status == "LOBBY" then
         if not me and PlayerCount() < session.maxPlayers then ui.embJoin:Show() end

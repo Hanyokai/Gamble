@@ -564,7 +564,7 @@ end
 function Bank:SyncFromRuntime(wagers, payments, playerName)
     local me = playerName or PlayerName()
     for _, wager in ipairs(wagers or {}) do
-        if SamePlayer(wager.host, me) then
+        if not wager.testMode and SamePlayer(wager.host, me) then
             local account = Account(self:GetState(), wager.id)
             for _, bet in pairs(wager.bets or {}) do
                 local status

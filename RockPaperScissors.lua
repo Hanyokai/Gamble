@@ -153,7 +153,7 @@ local function request(command,...)
     end
 end
 function R:Request(command,sender,argument,bout)
-    if not host() or not (groupMember(sender) or (game.testBot and sender=="TestBot")) then return end
+    if not host() or not (groupMember(sender) or (game.testBot and (sender=="TestBot" or game.players[key(sender)] and game.players[key(sender)].localTest))) then return end
     local p=game.players[key(sender)]
     if command=="JOIN" and game.status=="LOBBY" and not p and #players()<40 then
         game.players[key(sender)]={name=sender,paid=game.stake==0,ready=false,active=true,points=0}; broadcast()
@@ -170,6 +170,7 @@ function R:AddTestPlayer()
     refresh(); return true
 end
 function R:RunTestBot()
+    if game and game.testManual then return end
     if not host() or not game.testBot or game.status~="RUNNING" then return end
     local p=game.players[key("TestBot")]
     if not p or not p.active or p.choice then return end
@@ -181,6 +182,29 @@ function R:RunTestBot()
         if R.botPending==id then R.botPending=nil end
         if game==wager and game.status=="RUNNING" and game.bout==bout then R:Request("PICK","TestBot",({"R","P","S"})[math.random(3)],bout) end
     end)
+end
+function R:AddManualTestPlayer()
+    if not host() or not game or game.status~="LOBBY" or game.stake~=0 then return nil,"Open your own free RPS lobby for local testing." end
+    for _,p in pairs(game.players) do if not same(p.name,game.host) and not p.localTest then return nil,"Use a host-only lobby; real participants are present." end end
+    local i=#players();if i>=40 then return nil,"Maximum 40 local players." end
+    local name="TestBot"..i
+    game.testBot=true;game.testManual=true
+    game.players[key(name)]={name=name,localTest=true,paid=true,ready=false,active=true,points=0}
+    refresh();return name
+end
+function R:GetManualTestPlayers()
+    local list={};for _,p in pairs(game and game.players or {}) do if p.localTest then list[#list+1]=p.name end end;table.sort(list);return list
+end
+function R:GetManualTestView(name)
+    local p=game and game.players[key(name)]
+    if not game or not game.testManual or not p or not p.localTest then return end
+    return {player=name,title="Rock Paper Scissors",mode="ROCK_PAPER_SCISSORS",status=game.status,ready=p.ready,locked=game.status~="LOBBY",detail="Round: "..game.round.." · Wins: "..p.points.."\n"..(p.chosen and "Choice submitted" or "Choose your sign")..(game.winner and ("\nWinner: "..game.winner) or ""),options={{guid="R",name="Rock"},{guid="P",name="Paper"},{guid="S",name="Scissors"}}}
+end
+function R:ManualTestAction(name,action,option)
+    local p=game and game.players[key(name)]
+    if not game or not game.testManual or not host() or not p or not p.localTest then return end
+    if action=="ready" then self:Request("READY",name,p.ready and "0" or "1")
+    elseif action=="choose" then self:Request("PICK",name,option.guid,game.bout) end
 end
 function R:Create(stake,bestOf)
     if game and game.status~="CLOSED" then printLine("Finish the open RPS game first."); return end
@@ -244,7 +268,7 @@ function R:RefreshWinnerPopup()
     self.announcedWinners[game.id]=true
     local winner=game.players[key(game.winner)]
     self.resultPopup.name:SetText("|cff55ff55WINNER: "..short(game.winner).."|r")
-    self.resultPopup.amount:SetText(game.stake>0 and ("Winnings: "..moneyText(pot())) or "Pussy Mode")
+    self.resultPopup.amount:SetText(game.stake>0 and ("Winnings: "..moneyText(pot())) or (GambleUIStyle and GambleUIStyle.FreeModeText or "Pussy Mode"))
     self.resultPopup.score:SetText((winner and winner.points or 0).." wins · Best of "..game.bestOf)
     self.resultPopup:Show(); self.resultPopup:Raise()
 end
@@ -368,7 +392,7 @@ function R:RenderEmbedded(controller,config)
         text(view.config,"Best of (1, 3, 5 … 15):",0,-112)
         view.best=CreateFrame("EditBox",nil,view.config,"InputBoxTemplate"); view.best:SetSize(65,24); view.best:SetPoint("TOPLEFT",145,-108); view.best:SetAutoFocus(false); view.best:SetNumeric(true); view.best:SetText("3")
         local createButton=button(view.config,"Create Game",250,-108,function() R:Create((tonumber(view.coins[1]:GetText()) or 0)*10000+(tonumber(view.coins[2]:GetText()) or 0)*100+(tonumber(view.coins[3]:GetText()) or 0),tonumber(view.best:GetText())) end); createButton:SetWidth(190)
-        text(view.config,"Empty stake or 0 = free.",0,-35)
+        text(view.config,"Empty stake or 0 = "..(GambleUIStyle and GambleUIStyle.FreeModeText or "Pussy Mode"),0,-35)
         view.play=CreateFrame("Frame",nil,view); view.play:SetAllPoints()
         view.meta=text(view.play,"",0,-90); view.notice=text(view.play,"",0,-125); view.notice:SetWidth(460); view.notice:SetJustifyH("LEFT")
         view.join=button(view.play,"Join",0,-158,function() request("JOIN") end)
@@ -437,7 +461,7 @@ function R:RenderEmbedded(controller,config)
     local statusLabels={LOBBY="LOBBY",RUNNING="RUNNING",DONE=R:GetPendingPayment() and "PAYOUT PENDING" or "COMPLETED",CANCELLED="CANCELLED",CLOSED="COMPLETED"}
     view.heading:SetText("Rock Paper Scissors — "..(statusLabels[game.status] or game.status))
     view.bank:SetText("Bank: "..short(game.host))
-    view.meta:SetText("Pot: "..moneyText(pot()).."    Stake: "..moneyText(game.stake).."    Best of: "..game.bestOf.."    Round: "..game.round.."    Players: "..#players())
+    view.meta:SetText("Pot: "..moneyText(pot()).."    "..(game.stake==0 and (GambleUIStyle and GambleUIStyle.FreeModeText or "Pussy Mode") or "Stake: "..moneyText(game.stake)).."    Best of: "..game.bestOf.."    Round: "..game.round.."    Players: "..#players())
     view.notice:SetText("|cff55ff55"..(game.status=="DONE" and ("WINNER: "..short(game.winner).." — Payout: "..moneyText(pot())) or game.notice or game.status).."|r")
     view.join:SetShown(game.status=="LOBBY" and not p)
     view.ready:SetShown(game.status=="LOBBY" and p~=nil and not host()); view.ready:SetEnabled(p and p.paid or false); view.ready:SetText(p and p.ready and "Not Ready" or "Ready")
