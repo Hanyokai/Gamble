@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.97"
+local ADDON_VERSION = "0.19.98"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1362,6 +1362,13 @@ local function AnnounceWager(a)
     if a.mode=="DAMAGE_RACE" and a.damageDuration then Send("DMG_CONFIG",a.id,a.damageDuration) end
     if a.mode=="DAMAGE_RACE" and a.locked and a.damageEndsAt and a.damageDuration then Send("DMG_START",a.id,a.damageDuration,a.damageEndsAt) end
     if a.mode == "BOSS_DAMAGE_SERIES" then Gamble:SendRankBossList(a) end
+    -- Restore membership alongside lobby discovery, even when individual bet
+    -- packets were delayed or the participant reloaded in a different view.
+    for player,status in pairs(a.paymentStatus or {}) do
+        local _,bet=FindBetKey(a,player)
+        local receipt=a.confirmedDeposits and a.confirmedDeposits[CanonicalPlayerName(player)]
+        Send("PAYMENT_STATUS",a.id,player,status,bet and bet.stake or receipt and receipt.total or a.minimum)
+    end
     if IsBossSeries(a.mode) and hostBet and hostBet.picks then
         Send("SERIES_BET_BEGIN", a.id, a.host, hostBet.stake, #hostBet.picks)
         for index, pick in ipairs(hostBet.picks) do Send("SERIES_BET_PICK", a.id, a.host, index, pick.guid, pick.name) end
@@ -3571,6 +3578,8 @@ function Gamble:RefreshLMSBossHeader(a)
 end
 
 function Gamble:Refresh()
+    -- Multi-wager events update data first; rebuild the shared UI once afterwards.
+    if state.dispatchingWagers then return end
     self:RecordRating()
     if GambleInstanceBrowser then GambleInstanceBrowser:Hide(self) end
     if self.itemBossStrip then self.itemBossStrip:Hide() end
@@ -4143,7 +4152,9 @@ function Gamble:PrimaryAction()
             if additionalStake > 0 then SetPaymentStatus(a, PlayerName(), "PENDING") end
             if IsBossSeries(a.mode) then
                 Send(additionalStake == 0 and "SERIES_EDIT_BEGIN" or "SERIES_JOIN_BEGIN", a.id, stake, additionalStake, #state.seriesPicks)
-                for i, pick in ipairs(state.seriesPicks) do Send(additionalStake == 0 and "SERIES_EDIT_PICK" or "SERIES_JOIN_PICK", a.id, i, pick.guid, pick.name) end
+                if a.mode~="BOSS_DAMAGE_SERIES" or additionalStake==0 then
+                    for i, pick in ipairs(state.seriesPicks) do Send(additionalStake == 0 and "SERIES_EDIT_PICK" or "SERIES_JOIN_PICK", a.id, i, pick.guid, pick.name) end
+                end
             elseif additionalStake == 0 then
                 Send("EDIT", a.id, state.selectedGUID, state.selectedName, stake)
             else Send("JOIN", a.id, state.selectedGUID, state.selectedName, stake, additionalStake) end
@@ -4750,7 +4761,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             if SamePlayer(PlayerName(), a.host) then Send("PAYMENT_STATUS", a.id, sender, "PAID",oldBet.stake) end
             return
         end
-        if a and IsBossSeries(a.mode) and p[2] == a.id and not a.result and totalStake and additionalStake and additionalStake > 0 and totalStake >= a.minimum and (not oldBet or totalStake >= oldBet.stake) and count == #a.bosses then
+        if a and IsBossSeries(a.mode) and p[2] == a.id and not a.result and totalStake and additionalStake and additionalStake > 0 and totalStake >= a.minimum and (not oldBet or totalStake >= oldBet.stake) and (a.mode=="BOSS_DAMAGE_SERIES" or count == #a.bosses) then
             if SamePlayer(PlayerName(), a.host) and GambleBankSecurity then
                 local allowed, reason = GambleBankSecurity:CanAcceptDeposits()
                 if not allowed then Print("Deposit rejected: " .. tostring(reason)); Send("PAYMENT_STATUS", a.id, sender, "CANCELLED"); return end
@@ -4762,8 +4773,12 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
                 local existing = state.escrowRequests[sender]
                 if not existing and received and received.total>=totalStake then existing=received.request;state.escrowRequests[sender]=existing end
                 if not existing or existing.id ~= a.id or existing.totalStake ~= floor(totalStake) then
-                    state.escrowRequests[sender] = { bettor = sender, stake = floor(additionalStake), totalStake = floor(totalStake), id = a.id, picks = {}, expected = count }
+                    state.escrowRequests[sender] = { bettor = sender, stake = floor(additionalStake), totalStake = floor(totalStake), id = a.id, picks = {}, expected = #a.bosses }
+                    if a.mode=="BOSS_DAMAGE_SERIES" then
+                        for i=1,#a.bosses do state.escrowRequests[sender].picks[i]={guid="RANK_PENDING",name="No prediction"} end
+                    end
                 end
+                if a.mode=="BOSS_DAMAGE_SERIES" and count~=#a.bosses then self:SendRankBossList(a) end
                 self:BindEscrowTrade(sender, state.escrowRequests[sender])
             end
             SaveSession()
@@ -4998,6 +5013,20 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
 end
 
 function Gamble:OnEvent(event, ...)
+    if event=="PLAYER_REGEN_ENABLED" and not state.dispatchingWagers then
+        if self.pendingWindowClose then self:CloseAuxiliaryWindows() end
+        local selected=state.active
+        state.dispatchingWagers=true
+        for _,wager in ipairs(state.wagers) do
+            if wager.mode=="NEXT_PULL" and not wager.setupPending and wager.locked and not wager.result and SamePlayer(wager.host,PlayerName()) then
+                state.active=wager
+                VoidBoss("Pull ended; nobody died",false)
+            end
+        end
+        state.active=selected;state.dispatchingWagers=nil
+        if self.frame and self.frame:IsShown() then self:Refresh() end
+        return
+    end
     if event=="PLAYER_TARGET_CHANGED" or event=="INSTANCE_ENCOUNTER_ENGAGE_UNIT" then
         local mode=state.active and state.active.mode or state.selectedType
         if mode=="NEXT_BOSS" and self.frame and self.frame:IsShown() then self:Refresh() end
