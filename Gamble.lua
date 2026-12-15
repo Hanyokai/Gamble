@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.84"
+local ADDON_VERSION = "0.19.85"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2897,12 +2897,38 @@ function Gamble:RefreshLMSBossPicker()
     self.seriesPopup.TitleText:SetText(nextBoss and "Gamble - Next Boss" or "Gamble - Last Man Standing Boss")
     local instance=a and a.instanceName or BettingCreationInstanceName()
     local bosses=BOSS_FALLBACKS[ResolveInstanceDataName(instance or "")] or state.bosses
-    if nextBoss then
-        local list={{name="Automatic: next detected boss",automatic=true}}
-        for _,boss in ipairs(bosses) do list[#list+1]=boss end
-        bosses=list
-    end
+    local list={}
+    for _,boss in ipairs(bosses) do if IsBossListEntry(instance,boss.name) then list[#list+1]=boss end end
+    bosses=list
     local canEdit=not a or (SamePlayer(a.host,PlayerName()) and a.awaitingStart~=false and not a.locked and not a.result)
+    if nextBoss and canEdit then
+        local chosen=a and a.bossName or (state.selectedBoss and state.selectedBoss.name)
+        local valid=false
+        for _,boss in ipairs(bosses) do if boss.name==chosen then valid=true;break end end
+        if not valid then
+            state.selectedBoss=nil
+            for _,unit in ipairs({"target","boss1","boss2","boss3","boss4","boss5"}) do
+                if UnitExists and UnitExists(unit) then
+                    local name=UnitName(unit)
+                    local guid=UnitGUID and UnitGUID(unit)
+                    local npc=CanRead(guid) and type(guid)=="string" and tonumber(guid:match("^[^-]+%-%d+%-%d+%-%d+%-%d+%-(%d+)")) or nil
+                    for _,boss in ipairs(bosses) do
+                        if (npc and boss.npcID==npc) or (CanRead(name) and name and BossNameMatches(boss.name,name)) then state.selectedBoss=boss;break end
+                    end
+                end
+                if state.selectedBoss then break end
+            end
+            if a then
+                local boss=state.selectedBoss
+                local name=boss and boss.name or ""
+                local context=boss and ("Selected boss: "..name) or "Choose a boss"
+                if a.bossName~=name or a.context~=context then
+                    a.bossName,a.bossEncounterID,a.context=name,boss and boss.encounterID or nil,context
+                    a.readyStatus={};Send("BOSS_CHOICE",a.id,name,a.bossEncounterID or "",context);SaveSession()
+                end
+            end
+        end
+    end
     local selected=a and a.bossName or (state.selectedBoss and state.selectedBoss.name)
     for _,row in ipairs(self.seriesPopupRows or {}) do row:Hide() end
     self.lmsBossRows=self.lmsBossRows or {}
@@ -2933,7 +2959,7 @@ function Gamble:RefreshLMSBossPicker()
             self.lmsBossRows[i]=row
         end
         row.boss=boss;row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-(i-1)*44)
-        local chosen=boss.automatic and ((a and a.context=="Automatic: next detected boss") or (not a and state.selectedBoss and state.selectedBoss.automatic)) or (not boss.automatic and selected and selected~="" and selected==boss.name)
+        local chosen=selected and selected~="" and selected==boss.name
         row.check:SetChecked(chosen and true or false);row.check:SetEnabled(canEdit)
         row:SetBackdropColor(chosen and .018 or .04,chosen and .085 or .04,chosen and .135 or .04,1)
         row:SetBackdropBorderColor(chosen and .04 or .065,chosen and .12 or .065,chosen and .17 or .065,1)
@@ -4632,6 +4658,11 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
 end
 
 function Gamble:OnEvent(event, ...)
+    if event=="PLAYER_TARGET_CHANGED" or event=="INSTANCE_ENCOUNTER_ENGAGE_UNIT" then
+        local mode=state.active and state.active.mode or state.selectedType
+        if mode=="NEXT_BOSS" and self.frame and self.frame:IsShown() then self:Refresh() end
+        return
+    end
     if event=="UNIT_HEALTH" or event=="UNIT_MAXHEALTH" then
         local needsHealth=false
         for _,wager in ipairs(state.wagers) do
@@ -5000,6 +5031,8 @@ end
 local eventFrame = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_LOGOUT", "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "ENCOUNTER_START", "ENCOUNTER_END", "BOSS_KILL", "UNIT_DIED", "UNIT_HEALTH", "UNIT_MAXHEALTH", "CHAT_MSG_LOOT", "LOOT_OPENED", "CHAT_MSG_ADDON", "TRADE_SHOW", "TRADE_MONEY_CHANGED", "TRADE_ACCEPT_UPDATE", "TRADE_CLOSED", "UI_INFO_MESSAGE", "CHAT_MSG_SYSTEM" }) do eventFrame:RegisterEvent(event) end
 eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+eventFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
+eventFrame:RegisterEvent("INSTANCE_ENCOUNTER_ENGAGE_UNIT")
 eventFrame:SetScript("OnEvent", function(_, event, ...) Gamble:OnEvent(event, ...) end)
 
 SLASH_GAMBLE1 = "/gamble"
