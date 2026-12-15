@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.19.93"
+local ADDON_VERSION = "0.19.94"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -283,7 +283,8 @@ local function Send(...)
     local channel = Channel()
     if not channel then return end
     local fields = { ... }
-    if type(fields[1])=="string" and (fields[1]:sub(1,5)=="RANK_" or (GambleDamageBets.queue and #GambleDamageBets.queue>0)) and not GambleDamageBets.dispatching then
+    local urgent=fields[1]=="OPEN" or fields[1]=="CONFIG" or fields[1]=="LOBBY_REQUEST" or fields[1]=="VERSION" or fields[1]=="VERSION_REPLY"
+    if not urgent and type(fields[1])=="string" and (fields[1]:sub(1,5)=="RANK_" or (GambleDamageBets.queue and #GambleDamageBets.queue>0)) and not GambleDamageBets.dispatching then
         GambleDamageBets:Queue(function()
             GambleDamageBets.dispatching=true
             Send(unpack(fields))
@@ -1357,7 +1358,7 @@ local function AnnounceWager(a)
     if not a or a.result or not SamePlayer(a.host, PlayerName()) then return end
     local hostBet
     for _, bet in pairs(a.bets or {}) do if SamePlayer(bet.bettor, a.host) then hostBet = bet; break end end
-    Send("OPEN", VERSION, a.id, a.mode, a.bossName or "", a.bossEncounterID or "", a.context or "", hostBet and hostBet.targetGUID or "", hostBet and hostBet.targetName or "", hostBet and hostBet.stake or a.minimum)
+    Send("OPEN", VERSION, a.id, a.mode, a.bossName or "", a.bossEncounterID or "", a.context or "", hostBet and hostBet.targetGUID or "", hostBet and hostBet.targetName or "", hostBet and hostBet.stake or a.minimum,a.setupPending and 1 or 0,a.instanceName or "")
     if a.mode=="DAMAGE_RACE" and a.damageDuration then Send("DMG_CONFIG",a.id,a.damageDuration) end
     if a.mode=="DAMAGE_RACE" and a.locked and a.damageEndsAt and a.damageDuration then Send("DMG_START",a.id,a.damageDuration,a.damageEndsAt) end
     if a.mode == "BOSS_DAMAGE_SERIES" then Gamble:SendRankBossList(a) end
@@ -3323,7 +3324,15 @@ local function FormatDuration(seconds)
     return minutes > 0 and (minutes .. " min " .. (seconds % 60) .. " sek") or (seconds .. " sek")
 end
 
+function Gamble:RequestLobbySync()
+    local now=GetTime()
+    if state.lastLobbyRequest and now-state.lastLobbyRequest<3 then return end
+    state.lastLobbyRequest=now
+    Send("LOBBY_REQUEST")
+end
+
 function Gamble:OpenHome()
+    self:RequestLobbySync()
     self:CloseBankPanel()
     if not self.frame then self:CreateUI() end
     self.uiTab="RUNNING";self.detailWagerID=nil;state.active=nil
@@ -3331,6 +3340,7 @@ function Gamble:OpenHome()
 end
 
 function Gamble:SelectBettingTab(tab)
+    if tab=="RUNNING" then self:RequestLobbySync() end
     if GambleRating and GambleRating.frame then GambleRating.frame:Hide() end
     self:CloseBankPanel()
     self.uiTab = tab == "RUNNING" and "RUNNING" or "NEW"
@@ -4094,6 +4104,7 @@ function Gamble:PrimaryAction()
                 Send("CONFIRM", a.id, PlayerName(), state.selectedGUID, state.selectedName, stake)
             end
             Print("Lobby ready. Group members can now join.")
+            AnnounceWager(a)
             self:Refresh(); return
         end
         if a.mode == "LAST_MAN_STANDING" and a.lmsAmbiguous then
@@ -4494,6 +4505,15 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         return
     end
     if command == "PING" then Send("PONG", ADDON_VERSION); return end
+    if command=="LOBBY_REQUEST" then
+        if SamePlayer(sender,PlayerName()) then return end
+        state.lobbyReplies=state.lobbyReplies or {}
+        local key=CanonicalPlayerName(sender);local now=GetTime()
+        if now-(state.lobbyReplies[key] or -10)<3 then return end
+        state.lobbyReplies[key]=now
+        for _,wager in ipairs(state.wagers) do AnnounceWager(wager) end
+        return
+    end
     if command == "PONG" then
         if sender and CanRead(sender) then state.knownVersions[CanonicalPlayerName(sender)] = p[2] or ADDON_VERSION end
         self:RefreshVersionLabel(); return
@@ -4503,7 +4523,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             local token=tostring(time()).."-"..tostring(math.random(1000,9999))
             Send("LOBBY_SYNC_BEGIN",token)
             for _,wager in ipairs(state.wagers) do
-                if SamePlayer(wager.host,PlayerName()) and not (wager.result and wager.result.cancelled) then Send("LOBBY_SYNC_ITEM",token,wager.id) end
+                if not wager.testMode and SamePlayer(wager.host,PlayerName()) and not (wager.result and wager.result.cancelled) then Send("LOBBY_SYNC_ITEM",token,wager.id) end
             end
             Send("LOBBY_SYNC_END",token)
         end
@@ -4604,7 +4624,14 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             return
         end
         if not id or not stake or stake<0 or (stake==0 and mode~="DAMAGE_RACE") then return end
-        if not FindWager(id) then
+        local known=FindWager(id)
+        if known and SamePlayer(known.host,sender) and not known.result then
+            known.hostMissing=nil
+            known.bossName,known.bossEncounterID,known.context=bossName or "",bossEncounterID,context or ""
+            if p[11] then known.setupPending=p[11]=="1" or nil end
+            if p[12] and p[12]~="" then known.instanceName=ResolveInstanceDataName(p[12]) end
+            SaveSession();self:Refresh()
+        elseif not known then
             state.selectedType = mode
             state.selectedGUID, state.selectedName = nil, nil
             if IsBossSeries(mode) then LoadCurrentInstanceBosses(); wipe(state.seriesPicks); state.seriesStep = 1 end
@@ -4613,7 +4640,9 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
                 for _, boss in ipairs(state.bosses) do if (bossEncounterID and boss.encounterID == bossEncounterID) or boss.name == bossName then state.selectedBoss = boss; LoadBossLoot(boss); break end end
             end
             NewActive(id, sender, floor(stake), targetGUID, targetName, floor(stake), mode, bossName, context, bossEncounterID)
-            if not targetGUID or targetGUID == "" then state.active.setupPending = true end
+            if p[11] then state.active.setupPending=p[11]=="1" or nil
+            elseif not targetGUID or targetGUID == "" then state.active.setupPending = true end
+            if p[12] and p[12]~="" then state.active.instanceName=ResolveInstanceDataName(p[12]) end
             Print(sender .. " opened a bet (minimum " .. Money(stake) .. ").")
             local openedWager = state.active
             self:Refresh()
