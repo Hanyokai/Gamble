@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.20.00"
+local ADDON_VERSION = "0.20.01"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -285,7 +285,7 @@ local function Send(...)
     local fields = { ... }
     local urgent=fields[1]=="OPEN" or fields[1]=="CONFIG" or fields[1]=="LOBBY_REQUEST" or fields[1]=="VERSION" or fields[1]=="VERSION_REPLY" or fields[1]=="PAYMENT_STATUS" or fields[1]=="JOIN" or fields[1]=="SERIES_JOIN_BEGIN"
     urgent=urgent or fields[1]=="RANK_PICK_REQUEST" or fields[1]=="RANK_PICK_CONFIRMED" or fields[1]=="RANK_PICK_REJECTED" or fields[1]=="RANK_LIST_BEGIN" or fields[1]=="RANK_LIST_ROW" or fields[1]=="RANK_LIST_END" or fields[1]=="BET_READY" or fields[1]=="BET_READY_STATE"
-    urgent=urgent or fields[1]=="RANK_LIST_ACK"
+    urgent=urgent or fields[1]=="RANK_LIST_ACK" or fields[1]=="FORCE_DELETE"
     if not urgent and type(fields[1])=="string" and (fields[1]:sub(1,5)=="RANK_" or (GambleDamageBets.queue and #GambleDamageBets.queue>0)) and not GambleDamageBets.dispatching then
         GambleDamageBets:Queue(function()
             GambleDamageBets.dispatching=true
@@ -2026,11 +2026,12 @@ function Gamble:CreateUI()
     cancel:SetScript("OnEnter", function(button)
         GameTooltip:SetOwner(button, "ANCHOR_TOP")
         GameTooltip:SetText(button:GetText() or "Cancel Bet", 1, .82, .12)
+        GameTooltip:AddLine("Shift-click: permanently remove this bet. Pending refunds remain payable.",1,1,1,true)
         GameTooltip:Show()
     end)
     cancel:SetScript("OnLeave", function() GameTooltip:Hide() end)
     cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -18, 16); cancel:SetScript("OnClick", function()
-        Gamble:RequestCancel()
+        if IsShiftKeyDown and IsShiftKeyDown() then Gamble:RequestForceDelete() else Gamble:RequestCancel() end
     end); cancel:Hide(); self.cancelButton = cancel
     local finishSeries = MakeButton(f, 110, 24, "Finish Series")
     finishSeries:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -56, 16)
@@ -2216,12 +2217,7 @@ function Gamble:AddLocalTestPlayer()
     local a=state.active
     if not a or not SamePlayer(a.host,PlayerName()) or a.locked or a.result or a.awaitingStart==false then return nil,"Open your own unstarted wager first." end
     if not a.testMode then
-        if #state.payments>0 then return nil,"Settle outstanding real payments before starting a local test." end
-        for _,wager in ipairs(state.wagers) do
-            if not wager.testMode and not wager.result then
-                for _,bet in pairs(wager.bets or {}) do if not SamePlayer(bet.bettor,PlayerName()) then return nil,"Use a host-only lobby for local testing; real participants are already present." end end
-            end
-        end
+        for _,bet in pairs(a.bets or {}) do if not SamePlayer(bet.bettor,PlayerName()) then return nil,"Use a host-only lobby for local testing; real participants are already present." end end
         local function copy(value)
             if type(value)~="table" then return value end
             local out={};for k,v in pairs(value) do out[k]=copy(v) end;return out
@@ -4229,6 +4225,31 @@ function Gamble:BeginCancel(wager)
     self:Refresh()
 end
 
+function Gamble:ForceDeleteWager(wagerID,fromHost)
+    local a=FindWager(wagerID)
+    if not a or (not fromHost and not SamePlayer(a.host,PlayerName())) then return end
+    state.active=a
+    if not a.result then FinalizeCancel(fromHost) end
+    if not fromHost then Send("FORCE_DELETE",a.id) end
+    if state.pendingJoin and state.pendingJoin.id==a.id then state.pendingJoin=nil end
+    for sender,request in pairs(state.escrowRequests) do if request.id==a.id then state.escrowRequests[sender]=nil end end
+    if state.tradeContext and state.tradeContext.request and state.tradeContext.request.id==a.id then state.tradeContext=nil end
+    RemoveWager(a)
+    state.active=nil;self.detailWagerID=nil;self.uiTab="RUNNING"
+    self:CloseAuxiliaryWindows();SaveSession();self:Refresh()
+    Print("Bet permanently removed. Outstanding refunds and payouts remain payable.")
+end
+function Gamble:RequestForceDelete()
+    local a=state.active
+    if not a or not SamePlayer(a.host,PlayerName()) then Print("Select your own bet first.");return end
+    StaticPopup_Show("GAMBLE_FORCE_DELETE",nil,nil,a.id)
+end
+StaticPopupDialogs.GAMBLE_FORCE_DELETE={
+    text="Permanently remove this bet without participant approval? This cannot be undone. Paid stakes are refunded; outstanding refunds and payouts remain payable.",
+    button1="Delete permanently",button2="Cancel",
+    OnAccept=function(_,id) if id then Gamble:ForceDeleteWager(id,false) end end,
+    timeout=0,whileDead=true,hideOnEscape=true,preferredIndex=3,
+}
 function Gamble:RequestCancel()
     local a = state.active
     if not a or a.result or (a.locked and not IsBossSeries(a.mode)) then Print("This bet can no longer be cancelled."); return end
@@ -4470,6 +4491,11 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
     if prefix ~= PREFIX then return end
     if channel ~= "PARTY" and channel ~= "RAID" and channel ~= "INSTANCE_CHAT" then return end
     local p = Split(message); local command = p[1]
+    if command=="FORCE_DELETE" then
+        local wager=FindWager(p[2])
+        if wager and SamePlayer(sender,wager.host) and not SamePlayer(sender,PlayerName()) then self:ForceDeleteWager(wager.id,true) end
+        return
+    end
     if command == "SERIES_JOIN_BEGIN" or command == "SERIES_JOIN_PICK" or command == "SERIES_EDIT_BEGIN" or command == "SERIES_EDIT_PICK" then
         local addressed=FindWager(p[2])
         if addressed and addressed.awaitingStart == false then return end
@@ -5505,6 +5531,8 @@ SlashCmdList.GAMBLE = function(input)
         if #state.payments > 0 then local done = table.remove(state.payments, 1); Print("Marked as paid: " .. Money(done.amount) .. "  to " .. done.name); Gamble:Refresh() else Print("No pending payment.") end
     elseif command == "cancel" then
         Gamble:RequestCancel()
+    elseif command == "delete" then
+        Gamble:RequestForceDelete()
     elseif command == "finish" then
         local a = state.active
         if a and a.mode == "BOSS_SERIES" and a.locked and not a.result and SamePlayer(a.host, PlayerName()) then FinalizeSeries() else Print("No boss series available to finalize.") end
