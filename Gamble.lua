@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.20.01"
+local ADDON_VERSION = "0.20.02"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1950,6 +1950,12 @@ function Gamble:CreateUI()
     seriesPopupHint:SetText("Click a boss to view or change your prediction.")
     local seriesPopupScroll = CreateFrame("ScrollFrame", nil, seriesPopup)
     seriesPopupScroll:SetPoint("TOPLEFT", 14, -62); seriesPopupScroll:SetPoint("BOTTOMRIGHT", -34, 16)
+    self.seriesPopupScroll=seriesPopupScroll
+    syncBosses:SetParent(seriesPopup);syncBosses:ClearAllPoints()
+    syncBosses:SetPoint("BOTTOMRIGHT",-18,12)
+    local activeBossCount=seriesPopup:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+    activeBossCount:SetPoint("BOTTOMLEFT",18,18);activeBossCount:SetJustifyH("LEFT")
+    activeBossCount:Hide();self.activeBossCount=activeBossCount
     local seriesPopupContent = CreateFrame("Frame", nil, seriesPopupScroll); seriesPopupContent:SetSize(310, 1); seriesPopupScroll:SetScrollChild(seriesPopupContent)
     if GambleUIStyle then GambleUIStyle:ScrollList(seriesPopupScroll,seriesPopupContent) end
     seriesPopup:Hide()
@@ -3142,6 +3148,8 @@ function Gamble:ToggleSeriesBoss(name,included)
 end
 
 function Gamble:RefreshLMSBossPicker()
+    if self.activeBossCount then self.activeBossCount:Hide() end
+    if self.seriesPopupScroll then self.seriesPopupScroll:SetPoint("BOTTOMRIGHT",-34,16) end
     local a=state.active
     local mode=a and a.mode or state.selectedType
     local nextBoss=mode=="NEXT_BOSS"
@@ -3233,6 +3241,12 @@ function Gamble:RefreshSeriesPopup()
     if not self.seriesPopup or not self.seriesPopup:IsShown() then return end
     local bosses = state.active and IsBossSeries(state.active.mode) and state.active.bosses or state.bosses
     local a=state.active
+    local damageSeries=a and a.mode=="BOSS_DAMAGE_SERIES"
+    if self.activeBossCount then
+        self.activeBossCount:SetShown(damageSeries and true or false)
+        if damageSeries then self.activeBossCount:SetText("Active bosses: "..#(a.bosses or {})) end
+    end
+    if self.seriesPopupScroll then self.seriesPopupScroll:SetPoint("BOTTOMRIGHT",-34,damageSeries and 50 or 16) end
     local hostSelect=a and a.mode=="BOSS_DAMAGE_SERIES" and SamePlayer(a.host,PlayerName()) and a.awaitingStart~=false and not a.locked and not a.result
     local activeIndices={}
     for i,boss in ipairs(bosses or {}) do activeIndices[boss.name]=i end
@@ -3609,6 +3623,7 @@ function Gamble:Refresh()
     -- Multi-wager events update data first; rebuild the shared UI once afterwards.
     if state.dispatchingWagers then return end
     if self.rankSyncButton then self.rankSyncButton:Hide() end
+    if self.activeBossCount then self.activeBossCount:Hide() end
     self:RecordRating()
     if GambleInstanceBrowser then GambleInstanceBrowser:Hide(self) end
     if self.itemBossStrip then self.itemBossStrip:Hide() end
