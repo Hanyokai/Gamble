@@ -208,7 +208,7 @@ function B:Score(a)
     table.sort(winners,function(a,b) return a.bettor<b.bettor end)
     local payouts,assigned={},0
     for i,bet in ipairs(winners) do
-        local amount=i==#winners and total-assigned or math.floor(total*bet.stake/winningStake)
+        local amount=winningStake==0 and 0 or (i==#winners and total-assigned or math.floor(total*bet.stake/winningStake))
         payouts[bet.bettor]=amount; assigned=assigned+amount
     end
     return scores,payouts,best

@@ -161,6 +161,9 @@ local function IsGroupMember(name)
 end
 
 local function ClassColor(name)
+    local fake=session and session.players[Key(name)]
+    local fakeColor=fake and fake.localTest and RAID_CLASS_COLORS and RAID_CLASS_COLORS[fake.class or '']
+    if fakeColor then return string.format("|cff%02x%02x%02x",fakeColor.r*255,fakeColor.g*255,fakeColor.b*255) end
     local prefix = IsInRaid() and "raid" or "party"
     local count = IsInRaid() and GetNumGroupMembers() or GetNumSubgroupMembers()
     for index = 0, count do
@@ -644,6 +647,7 @@ end
 function DON:AddTestPlayer()
     if not IsHost() or not session or session.status~="LOBBY" or session.stake~=0 or PlayerCount()~=1 then return false end
     session.testBot=true
+    session.hadTestBots=true
     session.players[Key("TestBot")]={name="TestBot",ready=true,paid=true,active=true,connected=true,points=0,joinedAt=time()}
     Save(); Refresh(); Print("LOCAL TEST — TestBot is ready. No group messages or gold."); return true
 end
@@ -665,18 +669,30 @@ function DON:AddManualTestPlayer()
     if not IsHost() or not session or session.status~="LOBBY" or session.stake~=0 then return nil,"Open your own free DoN lobby for local testing." end
     for _,p in pairs(session.players) do if not SamePlayer(p.name,session.host) and not p.localTest then return nil,"Use a host-only lobby; real participants are present." end end
     local i=PlayerCount();if i>=40 then return nil,"Maximum 40 local players." end
-    local name="TestBot"..i
+    local name,class="TestBot"..i,"PRIEST"
+    if GambleLocalTest then name,class=GambleLocalTest:NewIdentity(session.players) end
+    if not name then return nil,"No unused bot names remain." end
     session.testBot=true;session.testManual=true;session.maxPlayers=40
-    session.players[Key(name)]={name=name,localTest=true,ready=false,paid=true,active=true,connected=true,points=0,joinedAt=time()}
+    session.hadTestBots=true
+    if GambleLocalTest then GambleLocalTest:Unrated(session,"DOUBLE_OR_NOTHING") end
+    session.players[Key(name)]={name=name,class=class,localTest=true,ready=false,paid=true,active=true,connected=true,points=0,joinedAt=time()}
     Save();Refresh();return name
 end
 function DON:GetManualTestPlayers()
     local list={};for _,p in pairs(session and session.players or {}) do if p.localTest then list[#list+1]=p.name end end;table.sort(list);return list
 end
+function DON:RemoveManualTestPlayer(name)
+    local p=session and Participant(name)
+    if not session or not IsHost() or not p or not p.localTest then return false end
+    session.players[Key(name)]=nil;session.hadTestBots=true
+    if GambleLocalTest then GambleLocalTest:Unrated(session,"DOUBLE_OR_NOTHING") end
+    Save();Refresh();if session.status=="RUNNING" then FinishRoundIfReady() end;return true
+end
 function DON:GetManualTestView(name)
     local p=session and Participant(name)
     if not session or not session.testManual or not p or not p.localTest then return end
-    return {player=name,title="Double or Nothing",mode="DOUBLE_OR_NOTHING",status=session.status,ready=p.ready,locked=session.status~="LOBBY",detail="Round: "..session.round.."/"..session.maxRounds.." · Points: "..p.points.."\nYour roll: "..(p.roll or "waiting")..(session.winner and ("\nWinner: "..session.winner) or ""),options={}}
+    local options={};for _,bot in pairs(session.players) do if bot.localTest then options[#options+1]={name=bot.name,class=bot.class,localTest=true} end end
+    return {player=name,class=p.class,title="Double or Nothing",mode="DOUBLE_OR_NOTHING",status=session.status,ready=p.ready,locked=session.status~="LOBBY",detail="Round: "..session.round.."/"..session.maxRounds.." · Points: "..p.points.."\nYour roll: "..(p.roll or "waiting")..(session.winner and ("\nWinner: "..session.winner) or ""),options=options}
 end
 function DON:ManualTestAction(name,action)
     local p=session and Participant(name)

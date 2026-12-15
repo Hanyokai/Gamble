@@ -165,6 +165,7 @@ end
 function R:AddTestPlayer()
     if not host() or game.status~="LOBBY" or game.stake~=0 or #players()~=1 then return false end
     game.testBot=true
+    game.hadTestBots=true
     game.players[key("TestBot")]={name="TestBot",paid=true,ready=true,active=true,points=0}
     game.notice="LOCAL TEST — TestBot is ready. No group messages or gold."
     refresh(); return true
@@ -187,18 +188,37 @@ function R:AddManualTestPlayer()
     if not host() or not game or game.status~="LOBBY" or game.stake~=0 then return nil,"Open your own free RPS lobby for local testing." end
     for _,p in pairs(game.players) do if not same(p.name,game.host) and not p.localTest then return nil,"Use a host-only lobby; real participants are present." end end
     local i=#players();if i>=40 then return nil,"Maximum 40 local players." end
-    local name="TestBot"..i
+    local name,class="TestBot"..i,"PRIEST"
+    if GambleLocalTest then name,class=GambleLocalTest:NewIdentity(game.players) end
+    if not name then return nil,"No unused bot names remain." end
     game.testBot=true;game.testManual=true
-    game.players[key(name)]={name=name,localTest=true,paid=true,ready=false,active=true,points=0}
+    game.hadTestBots=true
+    if GambleLocalTest then GambleLocalTest:Unrated(game,"ROCK_PAPER_SCISSORS") end
+    game.players[key(name)]={name=name,class=class,localTest=true,paid=true,ready=false,active=true,points=0}
     refresh();return name
 end
 function R:GetManualTestPlayers()
     local list={};for _,p in pairs(game and game.players or {}) do if p.localTest then list[#list+1]=p.name end end;table.sort(list);return list
 end
+function R:RemoveManualTestPlayer(name)
+    local p=game and game.players[key(name)]
+    if not game or not host() or not p or not p.localTest then return false end
+    game.players[key(name)]=nil;game.hadTestBots=true
+    if GambleLocalTest then GambleLocalTest:Unrated(game,"ROCK_PAPER_SCISSORS") end
+    refresh()
+    if game.status=="RUNNING" then
+        local all,count=true,0
+        for _,player in pairs(game.players) do if player.active then count=count+1;if not player.choice then all=false end end end
+        if all and count>0 then settleBout() end
+    end
+    return true
+end
 function R:GetManualTestView(name)
     local p=game and game.players[key(name)]
     if not game or not game.testManual or not p or not p.localTest then return end
-    return {player=name,title="Rock Paper Scissors",mode="ROCK_PAPER_SCISSORS",status=game.status,ready=p.ready,locked=game.status~="LOBBY",detail="Round: "..game.round.." · Wins: "..p.points.."\n"..(p.chosen and "Choice submitted" or "Choose your sign")..(game.winner and ("\nWinner: "..game.winner) or ""),options={{guid="R",name="Rock"},{guid="P",name="Paper"},{guid="S",name="Scissors"}}}
+    local options={{guid="R",name="Rock"},{guid="P",name="Paper"},{guid="S",name="Scissors"}}
+    for _,bot in pairs(game.players) do if bot.localTest then options[#options+1]={name=bot.name,class=bot.class,localTest=true} end end
+    return {player=name,class=p.class,title="Rock Paper Scissors",mode="ROCK_PAPER_SCISSORS",status=game.status,ready=p.ready,locked=game.status~="LOBBY",detail="Round: "..game.round.." · Wins: "..p.points.."\n"..(p.chosen and "Choice submitted" or "Choose your sign")..(game.winner and ("\nWinner: "..game.winner) or ""),options=options}
 end
 function R:ManualTestAction(name,action,option)
     local p=game and game.players[key(name)]
@@ -490,7 +510,7 @@ function R:RenderEmbedded(controller,config)
             row.sign=text(row,"",0,0); row.sign:ClearAllPoints(); row.sign:SetPoint("BOTTOMRIGHT",-8,5); row.sign:SetFontObject("GameFontHighlightSmall")
             view.rows[i]=row
         end
-        row:SetPoint("TOPLEFT",0,-(i-1)*46); row.name:SetText(short(player.name)..(same(player.name,game.host) and " (Bank)" or ""))
+        row:SetPoint("TOPLEFT",0,-(i-1)*46); row.name:SetText((GambleLocalTest and GambleLocalTest:ColorName(short(player.name),player.class) or short(player.name))..(same(player.name,game.host) and " (Bank)" or ""))
         row.amount:SetText(moneyText(game.stake).." · Wins: "..player.points.."  "..(player.paid and "|cff55ff55PAID|r" or "|cffff5555NOT PAID|r"))
         row.state:SetText(game.status=="LOBBY" and (player.ready and "|cff55ff55READY|r" or "|cffffcc55NOT READY|r") or (player.active and "|cff55ff55ACTIVE|r" or "|cffff5555OUT|r"))
         row.sign:SetText((player.lastSign and (labels[player.lastSign] or "-") or "")..(game.status=="RUNNING" and player.active and (player.chosen and " · chosen" or " · choosing") or "")); row:Show()
@@ -510,7 +530,7 @@ function R:RenderEmbedded(controller,config)
             row.state=text(row,"",0,0); row.state:ClearAllPoints(); row.state:SetPoint("CENTER",0,0)
             view.paymentRows[i]=row
         end
-        row:SetPoint("TOPLEFT",0,-(i-1)*52); row.name:SetText(short(player.name)..(same(player.name,game.host) and " (Bank)" or ""))
+        row:SetPoint("TOPLEFT",0,-(i-1)*52); row.name:SetText((GambleLocalTest and GambleLocalTest:ColorName(short(player.name),player.class) or short(player.name))..(same(player.name,game.host) and " (Bank)" or ""))
         row.amount:SetText("Stake: "..moneyText(game.stake)); row.state:SetText(player.paid and "|cff55ff55PAID|r" or "|cffff5555NOT PAID|r"); row:Show()
     end
     view.paymentContent:SetHeight(math.max(1,#players()*52)); view.paymentPot:SetText("Current pot: "..moneyText(pot()))

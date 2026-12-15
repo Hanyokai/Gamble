@@ -11,8 +11,18 @@ function R:Records()
     local id=identity();GambleDB.rating[id]=GambleDB.rating[id] or {}
     return GambleDB.rating[id]
 end
+function R:Exclude(id,mode,host)
+    if not id then return end
+    local recordKey=tostring(mode)..':'..tostring(host)..':'..id
+    GambleDB=GambleDB or {};GambleDB.ratingExcluded=GambleDB.ratingExcluded or {}
+    local owner=identity();GambleDB.ratingExcluded[owner]=GambleDB.ratingExcluded[owner] or {}
+    GambleDB.ratingExcluded[owner][recordKey]=true;self:Records()[recordKey]=nil
+end
 function R:Observe(id,mode,host,bets,finished,cancelled,payouts,test,won)
-    if not id or test then return end
+    if not id then return end
+    local recordKey=tostring(mode)..':'..tostring(host)..':'..id
+    if test then self:Exclude(id,mode,host);return end
+    if GambleDB and GambleDB.ratingExcluded and (GambleDB.ratingExcluded[identity()] or {})[recordKey] then self:Records()[recordKey]=nil;return end
     local me=key(identity())
     local own
     for _,bet in pairs(bets or {}) do if key(bet.bettor or bet.name)==me then own=bet;break end end
@@ -21,10 +31,11 @@ function R:Observe(id,mode,host,bets,finished,cancelled,payouts,test,won)
     local payout=0
     for name,value in pairs(payouts or {}) do if key(name)==me then payout=tonumber(value) or 0 end end
     local records=self:Records()
-    records[tostring(mode)..':'..tostring(host)..':'..id]={stake=amount,finished=not not finished,cancelled=not not cancelled,payout=payout,won=won or payout>0}
+    records[recordKey]={stake=amount,finished=not not finished,cancelled=not not cancelled,payout=payout,won=won or payout>0}
 end
 function R:ObserveGame(game,mode)
     if not game then return end
+    for _,p in pairs(game.players or {}) do if p.localTest then game.hadTestBots=true end end
     local me=key(identity())
     local bets,payouts,total={},{},0
     for _,player in pairs(game.players or {}) do
@@ -33,7 +44,7 @@ function R:ObserveGame(game,mode)
     if game.winner then payouts[game.winner]=total end
     local done=game.status=='PAYOUT' or game.status=='DONE' or game.status=='CLOSED'
     local cancelled=game.status=='CANCELLED' or game.status=='ABORTED' or game.status=='CLOSED' and not game.winner
-    self:Observe(game.id,mode,game.host,bets,done or cancelled,cancelled,payouts,game.testBot or game.testMode,key(game.winner)==me)
+    self:Observe(game.id,mode,game.host,bets,done or cancelled,cancelled,payouts,game.hadTestBots or game.testBot or game.testMode,key(game.winner)==me)
 end
 function R:Totals()
     local t={played=0,wins=0,losses=0,refunds=0,open=0,staked=0,won=0,lost=0}

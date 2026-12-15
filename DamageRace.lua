@@ -148,12 +148,20 @@ function Race:Render(main,wager,mode,host)
     if not self.duration then
         self.duration=CreateFrame("EditBox",nil,main.frame,"InputBoxTemplate")
         self.duration:SetSize(65,24); self.duration:SetPoint("TOPLEFT",220,-140); self.duration:SetAutoFocus(false); self.duration:SetNumeric(true); self.duration:SetText("1")
+        self.duration:SetScript("OnTextChanged",function(box,userInput)
+            if userInput and main.UpdateDamageRaceDuration then main:UpdateDamageRaceDuration(box:GetText()) end
+        end)
         self.label=main.frame:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); self.label:SetPoint("RIGHT",self.duration,"LEFT",-8,0); self.label:SetText("Duration (minutes):")
         self.start=CreateFrame("Button",nil,main.frame,"UIPanelButtonTemplate"); self.start:SetSize(180,26); self.start:SetPoint("BOTTOMRIGHT",-18,145); self.start:SetText("Start Damage Race")
         self.start:SetScript("OnClick",function() main:StartDamageRace() end)
         self.main=main
     end
     local visible=mode=="DAMAGE_RACE" and (main.uiTab=="NEW" or main.uiTab=="DETAIL")
+    if visible and wager and self.durationWager~=wager.id then
+        self.durationWager=wager.id
+        local seconds=tonumber(wager.damageDuration) or ((tonumber(tostring(wager.context or ""):match("Duration: (%d+)")) or 1)*60)
+        self.duration:SetText(tostring(seconds/60))
+    elseif visible and not wager then self.durationWager=nil end
     self.duration:SetShown(visible and (not wager or wager.setupPending) and (not wager or host))
     self.label:SetShown(self.duration:IsShown())
     self.start:SetShown(visible and wager and host and not wager.setupPending and not wager.locked and not wager.result or false)
