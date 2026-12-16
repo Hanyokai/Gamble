@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.20.07"
+local ADDON_VERSION = "0.20.08"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -25,6 +25,9 @@ local BET_TYPES = {
 }
 local BOSS_FALLBACKS = GambleData and GambleData.instances or {}
 local function IsBossSeries(mode) return mode == "BOSS_SERIES" or mode == "BOSS_DAMAGE_SERIES" end
+local function PrePullChoiceEditable(a)
+    return a and (a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING") and not a.locked and not a.result
+end
 local function ValidPrediction(a, guid)
     if a.mode=="BOSS_DAMAGE_SERIES" and guid=="RANK_PENDING" then return true end
     if GambleDamageBets:IsMode(a.mode) then return GambleDamageBets:Valid(a, guid) end
@@ -1568,6 +1571,7 @@ function Gamble:SendBossChoiceSync(a)
     if signature~=a.bossChoiceSignature then
         a.bossChoiceRevision=(a.bossChoiceRevision or 0)+1;a.bossChoiceSignature=signature
         a.bossChoiceAcks={};a.readyStatus={}
+        a.awaitingStart=true
     end
     Send("BOSS_SYNC",a.id,a.bossChoiceRevision,signature,a.bossName,a.bossEncounterID or "",a.context or "")
     self:BroadcastBossSyncStatus(a)
@@ -1723,7 +1727,7 @@ function Gamble:StartReadyBet(a, automatic)
     end
     for name,status in pairs(a.paymentStatus or {}) do if status~="PAID" then a.paymentStatus[name]=nil end end
     if a.mode=="DAMAGE_RACE" then self:StartDamageRace(); return end
-    a.awaitingStart=false; Send("BET_START",a.id); SaveSession()
+    a.awaitingStart=false; Send("BET_START",a.id,a.bossChoiceRevision or ""); SaveSession()
     if a.mode=="BOSS_DAMAGE_SERIES" and not a.testMode then GambleDamageBets:ScanBossTargets(self) end
 end
 function Gamble:StartDamageRace()
@@ -1932,7 +1936,7 @@ function Gamble:CreateUI()
     syncBosses:SetText("Sync Bosses")
     syncBosses:SetScript("OnClick",function()
         local wager=state.active
-        if wager and wager.rankManualSyncNeeded and (wager.mode=="BOSS_DAMAGE_SERIES" or wager.mode=="NEXT_BOSS" or wager.mode=="LAST_MAN_STANDING") and SamePlayer(wager.host,PlayerName()) and wager.awaitingStart~=false and not wager.locked and not wager.result then
+        if wager and wager.rankManualSyncNeeded and (wager.mode=="BOSS_DAMAGE_SERIES" or PrePullChoiceEditable(wager)) and SamePlayer(wager.host,PlayerName()) and (wager.awaitingStart~=false or PrePullChoiceEditable(wager)) and not wager.locked and not wager.result then
             wager.rankManualSyncNeeded=nil
             wager.rankListAcks={}
             if wager.mode=="BOSS_DAMAGE_SERIES" then Gamble:SendRankBossList(wager)
@@ -3066,7 +3070,7 @@ function Gamble:RefreshRoster()
         end
         b:SetScript("OnClick", function(button)
             local wager=state.active
-            if wager and not GambleDamageBets:IsMode(wager.mode) and (wager.locked or wager.result or wager.awaitingStart==false) and not (wager.result and wager.result.encounterBet and wager.result.ambiguous) then return end
+            if wager and not GambleDamageBets:IsMode(wager.mode) and (wager.locked or wager.result or (wager.awaitingStart==false and not PrePullChoiceEditable(wager))) and not (wager.result and wager.result.encounterBet and wager.result.ambiguous) then return end
             if wager and wager.mode=="BOSS_DAMAGE_SERIES" and not SamePlayer(wager.host,PlayerName()) and not OwnBet(wager) then
                 Print("Join the game and pay your stake before choosing rankings."); return
             end
@@ -3302,7 +3306,7 @@ function Gamble:RefreshLMSBossPicker()
     local list={}
     for _,boss in ipairs(bosses) do if IsBossListEntry(instance,boss.name) then list[#list+1]=boss end end
     bosses=list
-    local canEdit=not a or (SamePlayer(a.host,PlayerName()) and a.awaitingStart~=false and not a.locked and not a.result)
+    local canEdit=not a or (SamePlayer(a.host,PlayerName()) and PrePullChoiceEditable(a))
     local canNext=a and SamePlayer(a.host,PlayerName()) and a.result and not a.result.cancelled and not a.result.ambiguous
     if a then
         if canEdit and a.bossName and a.bossName~="" and a.bossChoiceSignature~=self:BossListSignature({{name=a.bossName,encounterID=a.bossEncounterID}}) then self:SendBossChoiceSync(a) end
@@ -3359,7 +3363,7 @@ function Gamble:RefreshLMSBossPicker()
             local function choose()
                 local wager=state.active
                 if wager and wager.result and SamePlayer(wager.host,PlayerName()) then Gamble:RematchWager(wager,row.boss);return end
-                if wager and (not SamePlayer(wager.host,PlayerName()) or wager.awaitingStart==false or wager.locked or wager.result) then return end
+                if wager and (not SamePlayer(wager.host,PlayerName()) or not PrePullChoiceEditable(wager)) then return end
                 state.selectedBoss=row.boss
                 if wager then
                     wager.bossName,wager.context,wager.bossEncounterID=BossContext()
@@ -4238,7 +4242,7 @@ function Gamble:ApplySelectedPrediction()
     -- edit can overwrite these with older pending slots arriving later.
     if a and a.mode=="BOSS_DAMAGE_SERIES" then return end
     state.seriesPicks=GambleDamageBets:PreparePicks(a,state.seriesPicks)
-    if a and a.awaitingStart == false then return end
+    if a and a.awaitingStart == false and not PrePullChoiceEditable(a) then return end
     if a and a.setupPending and SamePlayer(a.host, PlayerName()) then
         local complete = IsBossSeries(a.mode) and SeriesPicksComplete(state.seriesPicks, a.bosses) or (not IsBossSeries(a.mode) and state.selectedGUID)
         local needsBoss = a.mode == "NEXT_BOSS" or a.mode == "LAST_MAN_STANDING" or a.mode == "ITEM_DROP" or IsEncounterBetMode(a.mode)
@@ -4705,7 +4709,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             if command=="BOSS_SYNC" then
                 local revision=tonumber(p[3]);local signature=self:BossListSignature({{name=p[5],encounterID=tonumber(p[6])}})
                 if not revision or revision<(a.bossChoiceRevision or 0) or signature~=p[4] then return end
-                if a.bossChoiceSignature~=signature then a.readyStatus={} end
+                if a.bossChoiceSignature~=signature then a.readyStatus={};a.awaitingStart=true end
                 a.bossName=p[5];a.bossEncounterID=tonumber(p[6]);a.context=p[7] or ""
                 a.bossChoiceRevision=revision;a.bossChoiceSignature=signature
                 Send("BOSS_SYNC_ACK",a.id,revision,signature)
@@ -4787,6 +4791,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
     end
     if command == "BET_START" then
         local a=FindWager(p[2])
+        if a and (a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING") and p[3] and p[3]~="" and tonumber(p[3])~=a.bossChoiceRevision then return end
         if a and SamePlayer(sender,a.host) and not a.result then a.awaitingStart=false; a.setupPending=nil; SaveSession(); self:Refresh() end
         return
     end
@@ -5049,7 +5054,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         end
     elseif command == "LMS_BOSS" or command=="BOSS_CHOICE" then
         local a=state.active
-        if a and (a.mode=="LAST_MAN_STANDING" or a.mode=="NEXT_BOSS") and p[2]==a.id and SamePlayer(sender,a.host) and a.awaitingStart~=false and not a.locked and not a.result then
+        if a and (a.mode=="LAST_MAN_STANDING" or a.mode=="NEXT_BOSS") and p[2]==a.id and SamePlayer(sender,a.host) and PrePullChoiceEditable(a) then
             a.bossName,a.bossEncounterID,a.context=p[3] or "",tonumber(p[4]),p[5] or ""
             state.selectedBoss=nil
             if a.mode=="NEXT_BOSS" and a.context=="Automatic: next detected boss" then state.selectedBoss={name="Automatic: next detected boss",automatic=true}
@@ -5080,7 +5085,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         local _, previous = FindBetKey(a, sender)
         local validTarget = a and ((a.mode == "ITEM_DROP" and tostring(p[3]):match("^ITEM:%d+$")) or (IsEncounterBetMode(a.mode) and EncounterOption(a.mode, p[3])) or ValidPrediction(a,p[3]))
         local freeJoin=a and a.mode=="DAMAGE_RACE" and a.minimum==0 and stake==0
-        if a and a.awaitingStart ~= false and p[2] == a.id and SamePlayer(PlayerName(), a.host) and (previous or freeJoin) and not a.locked and not a.result and not a.cancelVote and (freeJoin or stake == previous.stake) and validTarget then
+        if a and (a.awaitingStart ~= false or PrePullChoiceEditable(a)) and p[2] == a.id and SamePlayer(PlayerName(), a.host) and (previous or freeJoin) and not a.locked and not a.result and not a.cancelVote and (freeJoin or stake == previous.stake) and validTarget then
             if AddBet(sender, p[3], p[4], stake) then
                 if freeJoin then SetPaymentStatus(a,sender,"PAID") end
                 Send("CONFIRM", a.id, sender, p[3], p[4], stake)
