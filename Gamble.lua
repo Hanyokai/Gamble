@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.20.08"
+local ADDON_VERSION = "0.20.09"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -3309,8 +3309,11 @@ function Gamble:RefreshLMSBossPicker()
     local canEdit=not a or (SamePlayer(a.host,PlayerName()) and PrePullChoiceEditable(a))
     local canNext=a and SamePlayer(a.host,PlayerName()) and a.result and not a.result.cancelled and not a.result.ambiguous
     if a then
+        local rematch=self:CanRematch(a)
         if canEdit and a.bossName and a.bossName~="" and a.bossChoiceSignature~=self:BossListSignature({{name=a.bossName,encounterID=a.bossEncounterID}}) then self:SendBossChoiceSync(a) end
-        self.seriesPopupScroll:SetPoint("BOTTOMRIGHT",-34,74)
+        self.seriesPopupScroll:SetPoint("BOTTOMRIGHT",-34,rematch and 110 or 74)
+        self.activeBossCount:ClearAllPoints();self.activeBossCount:SetPoint("BOTTOMLEFT",18,rematch and 78 or 42)
+        self.bossSyncStatus:ClearAllPoints();self.bossSyncStatus:SetPoint("BOTTOMLEFT",18,rematch and 52 or 16);self.bossSyncStatus:SetPoint("BOTTOMRIGHT",-18,rematch and 52 or 16)
         self.activeBossCount:SetText("Active bosses: 1");self.activeBossCount:Show()
         self.rankSyncButton:SetText("Sync Boss")
         self.rankSyncButton:SetShown(canEdit and not a.setupPending or false);self.rankSyncButton:SetEnabled(a.rankManualSyncNeeded and true or false)
@@ -3404,6 +3407,8 @@ function Gamble:RefreshSeriesPopup()
     local bosses = state.active and IsBossSeries(state.active.mode) and state.active.bosses or state.bosses
     local a=state.active
     local damageSeries=a and a.mode=="BOSS_DAMAGE_SERIES"
+    self.activeBossCount:ClearAllPoints();self.activeBossCount:SetPoint("BOTTOMLEFT",18,42)
+    self.bossSyncStatus:ClearAllPoints();self.bossSyncStatus:SetPoint("BOTTOMLEFT",18,16);self.bossSyncStatus:SetPoint("BOTTOMRIGHT",-18,16)
     if self.rankSyncButton then self.rankSyncButton:SetText("Sync Bosses") end
     if self.activeBossCount then
         self.activeBossCount:SetShown(damageSeries and true or false)
@@ -3934,8 +3939,8 @@ function Gamble:Refresh()
     self.actionButton:SetShown(configured and true or false)
     if self.stakeBackground then self.stakeBackground:SetShown(configured and true or false) end
     local canFinishSeries = a and IsBossSeries(a.mode) and a.locked and not a.result and SamePlayer(a.host, PlayerName())
-    self.cancelButton:SetShown(a and SamePlayer(a.host, PlayerName()) and not a.result and (not a.locked or canFinishSeries))
-    self.cancelButton:Enable(); self.cancelButton:SetText(a and a.cancelVote and "Withdraw cancellation request" or "Cancel Bet")
+    self.cancelButton:SetShown(a and SamePlayer(a.host, PlayerName()) and (a.result or not a.locked or canFinishSeries))
+    self.cancelButton:Enable(); self.cancelButton:SetText(a and a.result and "Delete Bet" or (a and a.cancelVote and "Withdraw cancellation request" or "Cancel Bet"))
     if self.finishSeriesButton then self.finishSeriesButton:SetShown(canFinishSeries and not a.cancelVote or false) end
     if not a then
         if not state.selectedType then
@@ -3996,10 +4001,14 @@ function Gamble:Refresh()
         if self:CanRematch(a) then
             if not self.rematchButton then
                 local button=CreateFrame("Button",nil,self.frame,"UIPanelButtonTemplate")
-                button:SetSize(150,24);button:SetPoint("BOTTOMRIGHT",-56,16)
+                button:SetSize(150,24)
                 button:SetScript("OnClick",function() Gamble:RematchWager(state.active) end)
                 self.rematchButton=button
             end
+            self.rematchButton:ClearAllPoints()
+            if a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING" then
+                self.rematchButton:SetParent(self.seriesPopup);self.rematchButton:SetPoint("BOTTOM",0,12)
+            else self.rematchButton:SetParent(self.frame);self.rematchButton:SetPoint("BOTTOMRIGHT",-56,16) end
             self.rematchButton:SetText(a.rematchID and "Open Rematch" or "Rematch (No Winner)");self.rematchButton:Show()
         end
     elseif a.mode == "LAST_MAN_STANDING" and a.lmsAmbiguous then
@@ -4458,6 +4467,7 @@ StaticPopupDialogs.GAMBLE_FORCE_DELETE={
 }
 function Gamble:RequestCancel()
     local a = state.active
+    if a and a.result and SamePlayer(a.host,PlayerName()) then self:RequestForceDelete();return end
     if not a or a.result or (a.locked and not IsBossSeries(a.mode)) then Print("This bet can no longer be cancelled."); return end
     if not SamePlayer(a.host, PlayerName()) then Print("Only the bank can request cancellation."); return end
     if a.cancelVote then
