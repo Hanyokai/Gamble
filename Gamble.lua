@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.20.04"
+local ADDON_VERSION = "0.20.05"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -287,6 +287,7 @@ local function Send(...)
     urgent=urgent or fields[1]=="RANK_PICK_REQUEST" or fields[1]=="RANK_PICK_CONFIRMED" or fields[1]=="RANK_PICK_REJECTED" or fields[1]=="RANK_LIST_BEGIN" or fields[1]=="RANK_LIST_ROW" or fields[1]=="RANK_LIST_END" or fields[1]=="BET_READY" or fields[1]=="BET_READY_STATE"
     urgent=urgent or fields[1]=="RANK_LIST_ACK" or fields[1]=="FORCE_DELETE"
     urgent=urgent or fields[1]=="RANK_SYNC_STATUS"
+    urgent=urgent or fields[1]=="REMATCH_PLAYER" or fields[1]=="REMATCH_PICK"
     if not urgent and type(fields[1])=="string" and (fields[1]:sub(1,5)=="RANK_" or (GambleDamageBets.queue and #GambleDamageBets.queue>0)) and not GambleDamageBets.dispatching then
         GambleDamageBets:Queue(function()
             GambleDamageBets.dispatching=true
@@ -1376,6 +1377,10 @@ local function AnnounceWager(a)
         Send("SERIES_BET_BEGIN", a.id, a.host, hostBet.stake, #hostBet.picks)
         for index, pick in ipairs(hostBet.picks) do Send("SERIES_BET_PICK", a.id, a.host, index, pick.guid, pick.name) end
     end
+    for _,bet in pairs(a.rematchParticipants or {}) do
+        Send("REMATCH_PLAYER",a.id,bet.bettor,bet.targetGUID or "",bet.targetName or "",bet.stake)
+        for index,pick in ipairs(bet.picks or {}) do Send("REMATCH_PICK",a.id,bet.bettor,index,pick.guid,pick.name) end
+    end
 end
 
 local function ClassColor(class)
@@ -2227,6 +2232,41 @@ local function WinnerEntries(a)
     return entries
 end
 
+function Gamble:CanRematch(a)
+    return a and SamePlayer(a.host,PlayerName()) and a.result and not a.result.cancelled and not a.result.ambiguous and (a.result.noWinningBet or #WinnerEntries(a)==0)
+end
+function Gamble:RematchWager(a)
+    if not self:CanRematch(a) then return end
+    local existing=a.rematchID and FindWager(a.rematchID)
+    if existing then self:ShowWagerDetails(existing);return existing end
+    local own=OwnBet(a)
+    if not own then return end
+    local function copy(value)
+        if type(value)~="table" then return value end
+        local out={};for key,item in pairs(value) do out[key]=copy(item) end;return out
+    end
+    local id=tostring(time()).."-rematch-"..math.random(1000,9999)
+    if a.testMode and GambleLocalTest then GambleLocalTest:Register(id) end
+    if not a.testMode and GambleBankSecurity then
+        local ok,reason=GambleBankSecurity:RegisterWager(id,own.stake,own.stake)
+        if not ok then Print("Rematch blocked: "..tostring(reason));return end
+    end
+    NewActive(id,a.host,a.minimum,nil,nil,own.stake,a.mode,a.bossName,a.context,a.bossEncounterID)
+    local nextWager=state.active
+    for _,key in ipairs({"snapshot","bosses","lootItems","instanceName","damageDuration","rankBossPool","rankBossExcluded","testPlayers","testMode","hadTestBots"}) do nextWager[key]=copy(a[key]) end
+    nextWager.rematchParticipants=copy(a.bets);nextWager.rematchOf=a.id
+    nextWager.testDrafts={};nextWager.testChoices={}
+    nextWager.bets[PlayerName()]=copy(own)
+    for _,bet in pairs(a.bets) do
+        SetPaymentStatus(nextWager,bet.bettor,SamePlayer(bet.bettor,a.host) and "PAID" or "PENDING")
+        if a.testMode then nextWager.bets[bet.bettor]=copy(bet);SetPaymentStatus(nextWager,bet.bettor,"PAID") end
+    end
+    a.rematchID=id
+    AnnounceWager(nextWager);SaveSession();self:ShowWagerDetails(nextWager)
+    Print("Rematch opened with the same participants and predictions. Previous refunds remain payable; new stakes must be confirmed again.")
+    return nextWager
+end
+
 function Gamble:AddLocalTestPlayer()
     local t=GambleLocalTest
     if not t then return nil,"Local test module unavailable." end
@@ -2966,6 +3006,7 @@ function Gamble:RefreshRoster()
         end
         b:SetScript("OnClick", function(button)
             local wager=state.active
+            if wager and not GambleDamageBets:IsMode(wager.mode) and (wager.locked or wager.result or wager.awaitingStart==false) and not (wager.result and wager.result.encounterBet and wager.result.ambiguous) then return end
             if wager and wager.mode=="BOSS_DAMAGE_SERIES" and not SamePlayer(wager.host,PlayerName()) and not OwnBet(wager) then
                 Print("Join the game and pay your stake before choosing rankings."); return
             end
@@ -3188,6 +3229,7 @@ function Gamble:ToggleSeriesBoss(name,included)
 end
 
 function Gamble:RefreshLMSBossPicker()
+    if self.frame and not self.frame:IsShown() then if self.seriesPopup then self.seriesPopup:Hide() end;return end
     if self.activeBossCount then self.activeBossCount:Hide() end
     if self.bossSyncStatus then self.bossSyncStatus:Hide() end
     if self.seriesPopupScroll then self.seriesPopupScroll:SetPoint("BOTTOMRIGHT",-34,16) end
@@ -3275,6 +3317,7 @@ function Gamble:RefreshLMSBossPicker()
 end
 
 function Gamble:RefreshSeriesPopup()
+    if self.frame and not self.frame:IsShown() then if self.seriesPopup then self.seriesPopup:Hide() end;return end
     local mode=state.active and state.active.mode or state.selectedType
     if mode=="LAST_MAN_STANDING" or mode=="NEXT_BOSS" then self:RefreshLMSBossPicker();return end
     for _,row in ipairs(self.lmsBossRows or {}) do row:Hide() end
@@ -3466,6 +3509,9 @@ function Gamble:ShowWagerDetails(wager)
     if wager.don and GambleDON and GambleDON.ShowDetails then GambleDON:ShowDetails(); return end
     self.uiTab = "DETAIL"; self.detailWagerID = wager.id; state.active = wager
     local own = OwnBet(wager)
+    local preset
+    for _,bet in pairs(wager.rematchParticipants or {}) do if SamePlayer(bet.bettor,PlayerName()) then preset=bet;break end end
+    own=own or preset
     state.selectedType=wager.mode
     if wager.mode=="LAST_MAN_STANDING" or wager.mode=="NEXT_BOSS" then
         state.selectedBoss=nil
@@ -3479,7 +3525,9 @@ function Gamble:ShowWagerDetails(wager)
     state.selectedName=own and own.targetName or nil
     SetMoneyBoxes(own and own.stake or wager.minimum)
     if not SamePlayer(wager.host, PlayerName()) then Send("BET_READY_GET", wager.id) end
-    wipe(state.seriesPicks); state.seriesStep = 1
+    state.seriesPicks={}
+    for i,pick in ipairs(own and own.picks or {}) do state.seriesPicks[i]={guid=pick.guid,name=pick.name} end
+    state.seriesStep = 1
     self:Refresh()
 end
 
@@ -3673,6 +3721,7 @@ end
 function Gamble:Refresh()
     -- Multi-wager events update data first; rebuild the shared UI once afterwards.
     if state.dispatchingWagers then return end
+    if self.rematchButton then self.rematchButton:Hide() end
     if self.rankSyncButton then self.rankSyncButton:Hide() end
     if self.activeBossCount then self.activeBossCount:Hide() end
     if self.bossSyncStatus then self.bossSyncStatus:Hide() end
@@ -3863,6 +3912,15 @@ function Gamble:Refresh()
             self.actionButton:SetText(state.selectedGUID and "Confirm Host Result" or "Choose Winning Option")
             self.actionButton:SetEnabled(EncounterOption(a.mode, state.selectedGUID) and true or false)
         else self.actionButton:SetText("Back to Active Bets"); self.actionButton:Enable() end
+        if self:CanRematch(a) then
+            if not self.rematchButton then
+                local button=CreateFrame("Button",nil,self.frame,"UIPanelButtonTemplate")
+                button:SetSize(150,24);button:SetPoint("BOTTOMRIGHT",-56,16)
+                button:SetScript("OnClick",function() Gamble:RematchWager(state.active) end)
+                self.rematchButton=button
+            end
+            self.rematchButton:SetText(a.rematchID and "Open Rematch" or "Rematch (No Winner)");self.rematchButton:Show()
+        end
     elseif a.mode == "LAST_MAN_STANDING" and a.lmsAmbiguous then
         self.status:SetText("AMBIGUOUS – first death could not be determined. The host must review the result.")
         if SamePlayer(a.host, PlayerName()) then
@@ -4558,6 +4616,29 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
     if prefix ~= PREFIX then return end
     if channel ~= "PARTY" and channel ~= "RAID" and channel ~= "INSTANCE_CHAT" then return end
     local p = Split(message); local command = p[1]
+    if (command=="CONFIRM" or command=="SERIES_BET_BEGIN" or command=="SERIES_BET_PICK") and SamePlayer(sender,PlayerName()) then return end
+    if command=="REMATCH_PLAYER" or command=="REMATCH_PICK" then
+        local a=FindWager(p[2])
+        if a and not a.result and SamePlayer(sender,a.host) and not SamePlayer(sender,PlayerName()) then
+            a.rematchParticipants=a.rematchParticipants or {}
+            if command=="REMATCH_PLAYER" then
+                local stake=tonumber(p[6]);if not stake or stake<a.minimum then return end
+                a.rematchParticipants[p[3]]={bettor=p[3],targetGUID=p[4]~="" and p[4] or nil,targetName=p[5],stake=stake,picks={}}
+                local _,bet=FindBetKey(a,p[3]);if not bet then SetPaymentStatus(a,p[3],"PENDING") end
+                if not bet and SamePlayer(p[3],PlayerName()) and self.uiTab=="DETAIL" and self.detailWagerID==a.id then
+                    state.selectedGUID=p[4]~="" and p[4] or nil;state.selectedName=p[5];SetMoneyBoxes(stake)
+                end
+            else
+                local bet=a.rematchParticipants[p[3]];local index=tonumber(p[4])
+                if bet and index and index>=1 and index<=#a.bosses then
+                    bet.picks[index]={guid=p[5],name=p[6]}
+                    if SamePlayer(p[3],PlayerName()) and self.uiTab=="DETAIL" and self.detailWagerID==a.id and not OwnBet(a) then state.seriesPicks[index]={guid=p[5],name=p[6]} end
+                end
+            end
+            SaveSession();self:Refresh()
+        end
+        return
+    end
     if command=="FORCE_DELETE" then
         local wager=FindWager(p[2])
         if wager and SamePlayer(sender,wager.host) and not SamePlayer(sender,PlayerName()) then self:ForceDeleteWager(wager.id,true) end
