@@ -332,6 +332,27 @@ function Bank:RegisterLiability(betID, player, amount, liabilityType, transactio
     end)
 end
 
+function Bank:RollRefundToWager(sourceID,targetID,player,amount)
+    local state=self:GetState()
+    amount=floor(tonumber(amount) or 0)
+    local key=Canonical(player)
+    local txid=Safe(targetID)..":REFUND_ROLLOVER:"..Safe(sourceID)..":"..key
+    local known=state.knownTransactions[txid]
+    if known then return known.amount==amount and known.type=="REFUND_ROLLOVER" and known.betID==Safe(targetID),"DUPLICATE_IGNORED" end
+    local source=state.accounts[Safe(sourceID)]
+    local refund=source and source.refunds[key]
+    if not refund or refund.status~="OPEN" or refund.amount~=amount or amount<=0 then return false,"NO_MATCHING_OPEN_REFUND" end
+    local target=state.accounts[Safe(targetID)]
+    if not target or (target.deposits[key] or 0)>0 then return false,"TARGET_ALREADY_FUNDED_OR_MISSING" end
+    return self:RegisterTransaction(txid,"REFUND_ROLLOVER",targetID,player,amount,sourceID,function(bank)
+        local old=Account(bank,sourceID)
+        old.refunds[key].status="COMPLETED";old.refunds[key].rolloverTo=Safe(targetID)
+        if ObligationTotal(old.payouts)==0 and ObligationTotal(old.refunds)==0 and old.activePot==0 then old.state="SETTLED" end
+        local nextAccount=Account(bank,targetID)
+        nextAccount.activePot=nextAccount.activePot+amount;nextAccount.deposits[key]=amount;nextAccount.state="ACTIVE"
+    end)
+end
+
 function Bank:ReleaseLiability(betID, player, amount, liabilityType, transactionID)
     return self:CompleteObligation(betID, player, amount, liabilityType == "REFUND" or liabilityType == "REFUND_CREATED", transactionID)
 end
@@ -516,6 +537,11 @@ function Bank:_FinalizeRecovery(allowSingleSource)
         elseif tx.type == "REFUND_CREATED" then account.refunds[key] = { player = tx.player, amount = tx.amount, status = "OPEN" }; account.state = "REFUND"
         elseif tx.type == "PAYOUT_COMPLETED" and account.payouts[key] then account.payouts[key].status = "COMPLETED"
         elseif tx.type == "REFUND_COMPLETED" and account.refunds[key] then account.refunds[key].status = "COMPLETED"
+        elseif tx.type == "REFUND_ROLLOVER" then
+            local source=Account(state,tx.metadata)
+            if source.refunds[key] then source.refunds[key].status="COMPLETED";source.refunds[key].rolloverTo=tx.betID end
+            if ObligationTotal(source.payouts)==0 and ObligationTotal(source.refunds)==0 and source.activePot==0 then source.state="SETTLED" end
+            account.activePot=account.activePot+tx.amount;account.deposits[key]=tx.amount;account.state="ACTIVE"
         elseif tx.type == "BANK_REVENUE" then state.freeBankReserve = state.freeBankReserve + tx.amount
         elseif tx.type == "RISK_RESERVED" then state.riskReservations[tx.betID] = { amount = tx.amount, status = "RESERVED" }
         elseif tx.type == "RISK_RELEASED" and state.riskReservations[tx.betID] then state.riskReservations[tx.betID].status = "RELEASED"

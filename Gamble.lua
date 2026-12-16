@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.20.05"
+local ADDON_VERSION = "0.20.07"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -288,6 +288,7 @@ local function Send(...)
     urgent=urgent or fields[1]=="RANK_LIST_ACK" or fields[1]=="FORCE_DELETE"
     urgent=urgent or fields[1]=="RANK_SYNC_STATUS"
     urgent=urgent or fields[1]=="REMATCH_PLAYER" or fields[1]=="REMATCH_PICK"
+    urgent=urgent or fields[1]=="BOSS_SYNC" or fields[1]=="BOSS_SYNC_ACK" or fields[1]=="BOSS_SYNC_STATUS"
     if not urgent and type(fields[1])=="string" and (fields[1]:sub(1,5)=="RANK_" or (GambleDamageBets.queue and #GambleDamageBets.queue>0)) and not GambleDamageBets.dispatching then
         GambleDamageBets:Queue(function()
             GambleDamageBets.dispatching=true
@@ -1366,6 +1367,7 @@ local function AnnounceWager(a)
     if a.mode=="DAMAGE_RACE" and a.damageDuration then Send("DMG_CONFIG",a.id,a.damageDuration) end
     if a.mode=="DAMAGE_RACE" and a.locked and a.damageEndsAt and a.damageDuration then Send("DMG_START",a.id,a.damageDuration,a.damageEndsAt) end
     if a.mode == "BOSS_DAMAGE_SERIES" then Gamble:SendRankBossList(a) end
+    if a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING" then Gamble:SendBossChoiceSync(a) end
     -- Restore membership alongside lobby discovery, even when individual bet
     -- packets were delayed or the participant reloaded in a different view.
     for player,status in pairs(a.paymentStatus or {}) do
@@ -1377,8 +1379,10 @@ local function AnnounceWager(a)
         Send("SERIES_BET_BEGIN", a.id, a.host, hostBet.stake, #hostBet.picks)
         for index, pick in ipairs(hostBet.picks) do Send("SERIES_BET_PICK", a.id, a.host, index, pick.guid, pick.name) end
     end
-    for _,bet in pairs(a.rematchParticipants or {}) do
-        Send("REMATCH_PLAYER",a.id,bet.bettor,bet.targetGUID or "",bet.targetName or "",bet.stake)
+    for _,preset in pairs(a.rematchParticipants or {}) do
+        local _,confirmed=FindBetKey(a,preset.bettor)
+        local bet=confirmed or preset
+        Send("REMATCH_PLAYER",a.id,bet.bettor,bet.targetGUID or "",bet.targetName or "",bet.stake,confirmed and "PAID" or "PENDING",a.rematchOf or "")
         for index,pick in ipairs(bet.picks or {}) do Send("REMATCH_PICK",a.id,bet.bettor,index,pick.guid,pick.name) end
     end
 end
@@ -1525,6 +1529,10 @@ function Gamble:BossListSignature(bosses)
     return tostring(#(bosses or {}))..":"..tostring(hash)
 end
 function Gamble:BossListSynced(a,name)
+    if a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING" then
+        if SamePlayer(a.host,name) or a.testMode then return true end
+        return a.bossChoiceRevision and a.bossChoiceAcks and a.bossChoiceAcks[CanonicalPlayerName(name)]==tostring(a.bossChoiceRevision)..":"..self:BossListSignature({{name=a.bossName,encounterID=a.bossEncounterID}})
+    end
     if a.mode~="BOSS_DAMAGE_SERIES" or SamePlayer(a.host,name) or a.testMode then return true end
     local signature=self:BossListSignature(a.bosses)
     return a.rankListSignature==signature and a.rankListAcks and a.rankListAcks[CanonicalPlayerName(name)]==tostring(a.rankListRevision)..":"..signature
@@ -1549,9 +1557,20 @@ function Gamble:BossSyncCounts(a)
     return synced,total
 end
 function Gamble:BroadcastBossSyncStatus(a)
-    if not SamePlayer(a.host,PlayerName()) or a.mode~="BOSS_DAMAGE_SERIES" then return end
+    if not SamePlayer(a.host,PlayerName()) then return end
     local synced,total=self:BossSyncCounts(a)
-    Send("RANK_SYNC_STATUS",a.id,a.rankListRevision,a.rankListSignature,synced,total)
+    if a.mode=="BOSS_DAMAGE_SERIES" then Send("RANK_SYNC_STATUS",a.id,a.rankListRevision,a.rankListSignature,synced,total)
+    elseif a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING" then Send("BOSS_SYNC_STATUS",a.id,a.bossChoiceRevision,a.bossChoiceSignature,synced,total) end
+end
+function Gamble:SendBossChoiceSync(a)
+    if not SamePlayer(a.host,PlayerName()) or not a.bossName or a.bossName=="" then return end
+    local signature=self:BossListSignature({{name=a.bossName,encounterID=a.bossEncounterID}})
+    if signature~=a.bossChoiceSignature then
+        a.bossChoiceRevision=(a.bossChoiceRevision or 0)+1;a.bossChoiceSignature=signature
+        a.bossChoiceAcks={};a.readyStatus={}
+    end
+    Send("BOSS_SYNC",a.id,a.bossChoiceRevision,signature,a.bossName,a.bossEncounterID or "",a.context or "")
+    self:BroadcastBossSyncStatus(a)
 end
 function Gamble:RecordBossDamage(a,index,ranking,failureReason)
     a.rankPendingEncounter=nil
@@ -1681,7 +1700,7 @@ function Gamble:StartReadyBet(a, automatic)
     if not a or not a.awaitingStart or a.setupPending or a.result or a.cancelVote or not SamePlayer(a.host,PlayerName()) then return end
     if automatic and a.mode=="BOSS_DAMAGE_SERIES" then return end
     if automatic and not self:CanStartBet(a) then return end
-    if a.mode=="BOSS_DAMAGE_SERIES" and not self:CanStartBet(a) then return end
+    if (a.mode=="BOSS_DAMAGE_SERIES" or a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING") and not self:CanStartBet(a) then return end
     if not GambleReadyCheck or GambleReadyCheck:CountReady(a,SamePlayer)<2 then return end
     if a.mode=="BOSS_DAMAGE_SERIES" and not a.testMode then
         if GambleDamageRace:InCombat() then
@@ -1913,10 +1932,12 @@ function Gamble:CreateUI()
     syncBosses:SetText("Sync Bosses")
     syncBosses:SetScript("OnClick",function()
         local wager=state.active
-        if wager and wager.rankManualSyncNeeded and wager.mode=="BOSS_DAMAGE_SERIES" and SamePlayer(wager.host,PlayerName()) and wager.awaitingStart~=false and not wager.locked and not wager.result then
+        if wager and wager.rankManualSyncNeeded and (wager.mode=="BOSS_DAMAGE_SERIES" or wager.mode=="NEXT_BOSS" or wager.mode=="LAST_MAN_STANDING") and SamePlayer(wager.host,PlayerName()) and wager.awaitingStart~=false and not wager.locked and not wager.result then
             wager.rankManualSyncNeeded=nil
             wager.rankListAcks={}
-            Gamble:SendRankBossList(wager);Gamble:Refresh()
+            if wager.mode=="BOSS_DAMAGE_SERIES" then Gamble:SendRankBossList(wager)
+            else wager.bossChoiceAcks={};Gamble:SendBossChoiceSync(wager) end
+            Gamble:Refresh()
         end
     end)
     syncBosses:Hide();self.rankSyncButton=syncBosses
@@ -2235,10 +2256,47 @@ end
 function Gamble:CanRematch(a)
     return a and SamePlayer(a.host,PlayerName()) and a.result and not a.result.cancelled and not a.result.ambiguous and (a.result.noWinningBet or #WinnerEntries(a)==0)
 end
-function Gamble:RematchWager(a)
-    if not self:CanRematch(a) then return end
+function Gamble:CarryRematchStakes(source,target)
+    if not SamePlayer(source.host,PlayerName()) or (state.tradeContext and state.tradeContext.direction=="payout" and not state.tradeContext.settled) then return end
+    if GambleBankSecurity and not source.testMode then GambleBankSecurity:SyncFromRuntime(state.wagers,state.payments,PlayerName()) end
+    local changed=false
+    for _,bet in pairs(source.bets or {}) do
+        local _,existing=FindBetKey(target,bet.bettor)
+        if not existing and not SamePlayer(bet.bettor,source.host) and not (source.refundsRolledTo and source.refundsRolledTo[CanonicalPlayerName(bet.bettor)]) then
+            local refundIndex
+            for i,payment in ipairs(state.payments) do
+                local reason=tostring(payment.reason or ""):lower()
+                if payment.wagerID==source.id and SamePlayer(payment.name,bet.bettor) and payment.amount==bet.stake and (reason:find("refund",1,true) or reason:find("rück",1,true)) then refundIndex=i;break end
+            end
+            if refundIndex then
+                local ok=true
+                if GambleBankSecurity and not source.testMode then ok=GambleBankSecurity:RollRefundToWager(source.id,target.id,bet.bettor,bet.stake) end
+                if ok then
+                    local transferred={};for key,value in pairs(bet) do transferred[key]=value end
+                    if bet.picks then transferred.picks={};for i,pick in ipairs(bet.picks) do transferred.picks[i]={guid=pick.guid,name=pick.name} end end
+                    target.bets[bet.bettor]=transferred;SetPaymentStatus(target,bet.bettor,"PAID")
+                    target.readyStatus=target.readyStatus or {};target.readyStatus[bet.bettor]=false
+                    source.refundsRolledTo=source.refundsRolledTo or {};source.refundsRolledTo[CanonicalPlayerName(bet.bettor)]=target.id
+                    table.remove(state.payments,refundIndex)
+                    changed=true
+                end
+            end
+        end
+    end
+    return changed
+end
+function Gamble:RematchWager(a,nextBoss)
+    local nextRound=nextBoss and a and SamePlayer(a.host,PlayerName()) and (a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING") and a.result and not a.result.cancelled and not a.result.ambiguous
+    if not nextRound and not self:CanRematch(a) then return end
     local existing=a.rematchID and FindWager(a.rematchID)
-    if existing then self:ShowWagerDetails(existing);return existing end
+    if existing then
+        self:CarryRematchStakes(a,existing)
+        if nextRound and not existing.locked and not existing.result then
+            existing.bossName=nextBoss.name;existing.bossEncounterID=nextBoss.encounterID;existing.context="Selected boss: "..nextBoss.name
+            existing.rankManualSyncNeeded=true;self:SendBossChoiceSync(existing)
+        end
+        AnnounceWager(existing);SaveSession();self:ShowWagerDetails(existing);return existing
+    end
     local own=OwnBet(a)
     if not own then return end
     local function copy(value)
@@ -2255,15 +2313,17 @@ function Gamble:RematchWager(a)
     local nextWager=state.active
     for _,key in ipairs({"snapshot","bosses","lootItems","instanceName","damageDuration","rankBossPool","rankBossExcluded","testPlayers","testMode","hadTestBots"}) do nextWager[key]=copy(a[key]) end
     nextWager.rematchParticipants=copy(a.bets);nextWager.rematchOf=a.id
+    if nextRound then nextWager.bossName=nextBoss.name;nextWager.bossEncounterID=nextBoss.encounterID;nextWager.context="Selected boss: "..nextBoss.name;nextWager.rankManualSyncNeeded=true end
     nextWager.testDrafts={};nextWager.testChoices={}
     nextWager.bets[PlayerName()]=copy(own)
     for _,bet in pairs(a.bets) do
         SetPaymentStatus(nextWager,bet.bettor,SamePlayer(bet.bettor,a.host) and "PAID" or "PENDING")
         if a.testMode then nextWager.bets[bet.bettor]=copy(bet);SetPaymentStatus(nextWager,bet.bettor,"PAID") end
     end
+    self:CarryRematchStakes(a,nextWager)
     a.rematchID=id
     AnnounceWager(nextWager);SaveSession();self:ShowWagerDetails(nextWager)
-    Print("Rematch opened with the same participants and predictions. Previous refunds remain payable; new stakes must be confirmed again.")
+    Print("Next round opened. Unpaid refunds were carried over as paid stakes; already returned gold must be paid again.")
     return nextWager
 end
 
@@ -3243,6 +3303,18 @@ function Gamble:RefreshLMSBossPicker()
     for _,boss in ipairs(bosses) do if IsBossListEntry(instance,boss.name) then list[#list+1]=boss end end
     bosses=list
     local canEdit=not a or (SamePlayer(a.host,PlayerName()) and a.awaitingStart~=false and not a.locked and not a.result)
+    local canNext=a and SamePlayer(a.host,PlayerName()) and a.result and not a.result.cancelled and not a.result.ambiguous
+    if a then
+        if canEdit and a.bossName and a.bossName~="" and a.bossChoiceSignature~=self:BossListSignature({{name=a.bossName,encounterID=a.bossEncounterID}}) then self:SendBossChoiceSync(a) end
+        self.seriesPopupScroll:SetPoint("BOTTOMRIGHT",-34,74)
+        self.activeBossCount:SetText("Active bosses: 1");self.activeBossCount:Show()
+        self.rankSyncButton:SetText("Sync Boss")
+        self.rankSyncButton:SetShown(canEdit and not a.setupPending or false);self.rankSyncButton:SetEnabled(a.rankManualSyncNeeded and true or false)
+        local synced,total
+        if SamePlayer(a.host,PlayerName()) then synced,total=self:BossSyncCounts(a)
+        elseif a.rankSyncCounts then synced,total=a.rankSyncCounts.synced,a.rankSyncCounts.total end
+        self.bossSyncStatus:SetText(canNext and "Select the next boss to open the next round." or (synced and ("Clients synced: "..synced.."/"..total..(synced==total and " - All synced" or " - Waiting")) or "Clients synced: waiting for host"));self.bossSyncStatus:Show()
+    end
     if nextBoss and canEdit then
         local chosen=a and a.bossName or (state.selectedBoss and state.selectedBoss.name)
         local valid=false
@@ -3266,7 +3338,7 @@ function Gamble:RefreshLMSBossPicker()
                 local context=boss and ("Selected boss: "..name) or "Choose a boss"
                 if a.bossName~=name or a.context~=context then
                     a.bossName,a.bossEncounterID,a.context=name,boss and boss.encounterID or nil,context
-                    a.readyStatus={};Send("BOSS_CHOICE",a.id,name,a.bossEncounterID or "",context);SaveSession()
+                    a.readyStatus={};Send("BOSS_CHOICE",a.id,name,a.bossEncounterID or "",context);self:SendBossChoiceSync(a);SaveSession()
                 end
             end
         end
@@ -3286,11 +3358,13 @@ function Gamble:RefreshLMSBossPicker()
             row.check=CreateFrame("CheckButton",nil,row,"UICheckButtonTemplate");row.check:SetSize(22,22);row.check:SetPoint("RIGHT",-2,0)
             local function choose()
                 local wager=state.active
+                if wager and wager.result and SamePlayer(wager.host,PlayerName()) then Gamble:RematchWager(wager,row.boss);return end
                 if wager and (not SamePlayer(wager.host,PlayerName()) or wager.awaitingStart==false or wager.locked or wager.result) then return end
                 state.selectedBoss=row.boss
                 if wager then
                     wager.bossName,wager.context,wager.bossEncounterID=BossContext()
                     wager.readyStatus={}
+                    wager.rankManualSyncNeeded=true;Gamble:SendBossChoiceSync(wager)
                     Send("BOSS_CHOICE",wager.id,wager.bossName or "",wager.bossEncounterID or "",wager.context or "")
                 end
                 SaveSession();Gamble:Refresh()
@@ -3302,7 +3376,7 @@ function Gamble:RefreshLMSBossPicker()
         end
         row.boss=boss;row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-(i-1)*44)
         local chosen=selected and selected~="" and selected==boss.name
-        row.check:SetChecked(chosen and true or false);row.check:SetEnabled(canEdit)
+        row.check:SetChecked(chosen and true or false);row.check:SetEnabled(canEdit or canNext)
         row:SetBackdropColor(chosen and .018 or .04,chosen and .085 or .04,chosen and .135 or .04,1)
         row:SetBackdropBorderColor(chosen and .04 or .065,chosen and .12 or .065,chosen and .17 or .065,1)
         row.name:SetText(boss.name)
@@ -3326,6 +3400,7 @@ function Gamble:RefreshSeriesPopup()
     local bosses = state.active and IsBossSeries(state.active.mode) and state.active.bosses or state.bosses
     local a=state.active
     local damageSeries=a and a.mode=="BOSS_DAMAGE_SERIES"
+    if self.rankSyncButton then self.rankSyncButton:SetText("Sync Bosses") end
     if self.activeBossCount then
         self.activeBossCount:SetShown(damageSeries and true or false)
         if damageSeries then self.activeBossCount:SetText("Active bosses: "..#(a.bosses or {})) end
@@ -3507,6 +3582,8 @@ function Gamble:ShowWagerDetails(wager)
     if not wager then return end
     if wager.rps and GambleRPS then GambleRPS:ShowDetails(); return end
     if wager.don and GambleDON and GambleDON.ShowDetails then GambleDON:ShowDetails(); return end
+    local source=wager.rematchOf and FindWager(wager.rematchOf)
+    if source and not wager.locked and not wager.result and self:CarryRematchStakes(source,wager) then AnnounceWager(wager);SaveSession() end
     self.uiTab = "DETAIL"; self.detailWagerID = wager.id; state.active = wager
     local own = OwnBet(wager)
     local preset
@@ -3834,7 +3911,7 @@ function Gamble:Refresh()
     if lmsPicker then self:RefreshLMSBossPicker() end
     self.previousBossButton:SetShown(seriesEditing); self.nextBossButton:SetShown(seriesEditing)
     if self.seriesNavigationBackground then self.seriesNavigationBackground:SetShown(seriesEditing) end
-    if self.rankSyncButton then self.rankSyncButton:SetShown(a and a.mode=="BOSS_DAMAGE_SERIES" and SamePlayer(a.host,PlayerName()) and not a.setupPending and a.awaitingStart~=false and not a.locked and not a.result or false) end
+    if self.rankSyncButton and not lmsPicker then self.rankSyncButton:SetShown(a and a.mode=="BOSS_DAMAGE_SERIES" and SamePlayer(a.host,PlayerName()) and not a.setupPending and a.awaitingStart~=false and not a.locked and not a.result or false) end
     if seriesEditing then
         if state.seriesStep > 1 then self.previousBossButton:Enable() else self.previousBossButton:Disable() end
         if state.seriesStep < #seriesBosses then self.nextBossButton:Enable() else self.nextBossButton:Disable() end
@@ -4018,9 +4095,9 @@ function Gamble:Refresh()
     end
     if a.awaitingStart and not a.setupPending and SamePlayer(a.host,PlayerName()) and a.mode~="DAMAGE_RACE" and not a.result then
         local canStart=not a.setupPending and GambleReadyCheck:CountReady(a,SamePlayer)>=2
-        if a.mode=="BOSS_DAMAGE_SERIES" then canStart=self:CanStartBet(a) end
+        if a.mode=="BOSS_DAMAGE_SERIES" or a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING" then canStart=self:CanStartBet(a) end
         self.actionButton:Show(); self.actionButton:SetText(canStart and (a.mode=="BOSS_DAMAGE_SERIES" and "Boss-Serie freigeben" or "Start with Ready Players") or "Waiting for Ready & Payment"); self.actionButton:SetEnabled(canStart)
-        if a.mode=="BOSS_DAMAGE_SERIES" then
+        if a.mode=="BOSS_DAMAGE_SERIES" or a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING" then
             for _,bet in pairs(a.bets or {}) do if not self:BossListSynced(a,bet.bettor) then self.actionButton:SetText("Waiting for Boss Sync");break end end
         end
     end
@@ -4616,6 +4693,29 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
     if prefix ~= PREFIX then return end
     if channel ~= "PARTY" and channel ~= "RAID" and channel ~= "INSTANCE_CHAT" then return end
     local p = Split(message); local command = p[1]
+    if command=="BOSS_SYNC" or command=="BOSS_SYNC_ACK" or command=="BOSS_SYNC_STATUS" then
+        local a=FindWager(p[2])
+        if not a or (a.mode~="NEXT_BOSS" and a.mode~="LAST_MAN_STANDING") or a.result or a.locked then return end
+        if command=="BOSS_SYNC_ACK" then
+            if SamePlayer(a.host,PlayerName()) and tonumber(p[3])==a.bossChoiceRevision and p[4]==a.bossChoiceSignature then
+                a.bossChoiceAcks=a.bossChoiceAcks or {};a.bossChoiceAcks[CanonicalPlayerName(sender)]=p[3]..":"..p[4]
+                self:BroadcastBossSyncStatus(a)
+            end
+        elseif SamePlayer(sender,a.host) and not SamePlayer(sender,PlayerName()) then
+            if command=="BOSS_SYNC" then
+                local revision=tonumber(p[3]);local signature=self:BossListSignature({{name=p[5],encounterID=tonumber(p[6])}})
+                if not revision or revision<(a.bossChoiceRevision or 0) or signature~=p[4] then return end
+                if a.bossChoiceSignature~=signature then a.readyStatus={} end
+                a.bossName=p[5];a.bossEncounterID=tonumber(p[6]);a.context=p[7] or ""
+                a.bossChoiceRevision=revision;a.bossChoiceSignature=signature
+                Send("BOSS_SYNC_ACK",a.id,revision,signature)
+            elseif tonumber(p[3])==a.bossChoiceRevision and p[4]==a.bossChoiceSignature then
+                local synced,total=tonumber(p[5]),tonumber(p[6])
+                if synced and total and synced>=0 and total>=synced then a.rankSyncCounts={synced=synced,total=total} end
+            end
+        end
+        SaveSession();self:Refresh();return
+    end
     if (command=="CONFIRM" or command=="SERIES_BET_BEGIN" or command=="SERIES_BET_PICK") and SamePlayer(sender,PlayerName()) then return end
     if command=="REMATCH_PLAYER" or command=="REMATCH_PICK" then
         local a=FindWager(p[2])
@@ -4624,7 +4724,17 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             if command=="REMATCH_PLAYER" then
                 local stake=tonumber(p[6]);if not stake or stake<a.minimum then return end
                 a.rematchParticipants[p[3]]={bettor=p[3],targetGUID=p[4]~="" and p[4] or nil,targetName=p[5],stake=stake,picks={}}
-                local _,bet=FindBetKey(a,p[3]);if not bet then SetPaymentStatus(a,p[3],"PENDING") end
+                local _,bet=FindBetKey(a,p[3])
+                if p[7]=="PAID" and not bet then
+                    bet={bettor=p[3],targetGUID=p[4]~="" and p[4] or nil,targetName=p[5],stake=stake,picks={}}
+                    a.bets[p[3]]=bet;SetPaymentStatus(a,p[3],"PAID")
+                    local source=FindWager(p[8])
+                    if source then source.refundsRolledTo=source.refundsRolledTo or {};source.refundsRolledTo[CanonicalPlayerName(p[3])]=a.id end
+                    if SamePlayer(p[3],PlayerName()) then
+                        if state.pendingJoin and state.pendingJoin.id==a.id then state.pendingJoin=nil end
+                        if self.winnerFrame and self.winnerFrame.finalWagerID==p[8] then self.winnerFrame:Hide() end
+                    end
+                elseif not bet then SetPaymentStatus(a,p[3],"PENDING") end
                 if not bet and SamePlayer(p[3],PlayerName()) and self.uiTab=="DETAIL" and self.detailWagerID==a.id then
                     state.selectedGUID=p[4]~="" and p[4] or nil;state.selectedName=p[5];SetMoneyBoxes(stake)
                 end
@@ -4632,6 +4742,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
                 local bet=a.rematchParticipants[p[3]];local index=tonumber(p[4])
                 if bet and index and index>=1 and index<=#a.bosses then
                     bet.picks[index]={guid=p[5],name=p[6]}
+                    local _,paid=FindBetKey(a,p[3]);if paid then paid.picks[index]={guid=p[5],name=p[6]} end
                     if SamePlayer(p[3],PlayerName()) and self.uiTab=="DETAIL" and self.detailWagerID==a.id and not OwnBet(a) then state.seriesPicks[index]={guid=p[5],name=p[6]} end
                 end
             end
