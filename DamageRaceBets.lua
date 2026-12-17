@@ -12,6 +12,10 @@ function B:ReplaceBossList(a,bosses,localPicks)
     local changed=#old~=#bosses
     for i,boss in ipairs(bosses) do if not old[i] or old[i].name~=boss.name then changed=true end end
     if not changed then a.bosses=bosses;return localPicks or {} end
+    if a.rankSingleBoss and #old==1 and #bosses==1 then
+        a.bosses=bosses;a.readyStatus={};self.drafts={};self.slot=1
+        return localPicks or {}
+    end
     for _,bet in pairs(a.bets or {}) do bet.picks=self:RemapBossPicks(old,bosses,bet.picks) end
     local picks=self:RemapBossPicks(old,bosses,localPicks)
     a.bosses=bosses;a.readyStatus={}
@@ -24,8 +28,9 @@ for i=1,40 do bossTargetUnits[#bossTargetUnits+1]="raid"..i.."target" end
 function B:Queue(callback)
     self.queue=self.queue or {}; self.queue[#self.queue+1]=callback
 end
-function B:IsMode(mode) return mode == "DAMAGE_RACE" or mode == "BOSS_DAMAGE_SERIES" end
+function B:IsMode(mode) return mode == "DAMAGE_RACE" or mode == "BOSS_DAMAGE_SERIES" or mode=="RAID_NIGHT" end
 function B:Places(a)
+    if a.raidNight and a.raidPlaces then return a.raidPlaces end
     if a.mode=="BOSS_DAMAGE_SERIES" and a.rankRoster then
         local count=0; for _ in pairs(a.rankRoster) do count=count+1 end
         return math.min(3,count)
@@ -300,6 +305,7 @@ function B:PauseFinish(a)
     end
 end
 function B:PromptFinish(main,a)
+    if a and a.raidNight then return end
     if not a or a.result or not main:IsRankHost(a) then return end
     a.rankFinishPromptPending=true; a.rankAwaitingFinish=true
     main:SendRankMessage("RANK_REVIEW",a.id,a.rankEndBossKilled and 1 or 0)
@@ -402,13 +408,17 @@ function B:Encounter(main,event,id,name,success)
                     if job and job.encounterID==id then
                         if success~=1 then
                             self.jobs[a.id]=nil; a.rankPendingEncounter=nil; a.currentSeriesBoss=nil
+                            if a.rankSingleBoss then
+                                main:FinishRankDamage(a,true,"Boss attempt ended without a kill. Stakes are available for the next round.")
+                            else
                             main:SendRankMessage("RANK_WIPE",a.id,index)
                             main:SaveRankState() -- wipe: retry the boss
+                            end
                         else job.finished=true; job.endedAt=GetTime(); job.deadline=GetTime()+45 end
                     end
                 end
                 main:Refresh()
-            elseif event=="ENCOUNTER_END" and success==1 and not index then
+            elseif event=="ENCOUNTER_END" and success==1 and not index and not a.rankSingleBoss then
                 if main:IsRankEndBoss(a,id,name) then a.rankEndBossKilled=true end
                 if a.rankEndBossKilled then self:PromptFinish(main,a) end
             end

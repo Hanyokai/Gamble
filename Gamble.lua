@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.20.09"
+local ADDON_VERSION = "0.22.00"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -22,11 +22,12 @@ local BET_TYPES = {
     ROCK_PAPER_SCISSORS = { label = "Rock Paper Scissors", search = "schere stein papier rock paper scissors best of multiplayer" },
     DAMAGE_RACE = { label = "Damage Race", search = "damage dmg dps timer race" },
     BOSS_DAMAGE_SERIES = { label = "Boss Damage Series: Top 3", search = "damage dps boss series dungeon raid top 3" },
+    RAID_NIGHT={label="Raid Night: Boss Damage Top 3",search="raid night all bosses damage pot fee"},
 }
 local BOSS_FALLBACKS = GambleData and GambleData.instances or {}
-local function IsBossSeries(mode) return mode == "BOSS_SERIES" or mode == "BOSS_DAMAGE_SERIES" end
+local function IsBossSeries(mode) return mode == "BOSS_SERIES" or mode == "BOSS_DAMAGE_SERIES" or mode=="RAID_NIGHT" end
 local function PrePullChoiceEditable(a)
-    return a and (a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING") and not a.locked and not a.result
+    return a and (a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING" or (a.mode=="BOSS_DAMAGE_SERIES" and a.rankSingleBoss)) and not a.locked and not a.result
 end
 local function ValidPrediction(a, guid)
     if a.mode=="BOSS_DAMAGE_SERIES" and guid=="RANK_PENDING" then return true end
@@ -35,7 +36,7 @@ local function ValidPrediction(a, guid)
 end
 
 GambleRules = {
-    BOSS_DAMAGE_SERIES = "Predict damage places 1–3 for each remaining boss (two places for two players). Each exact place earns one point. Highest total score wins the paid pot; ties split it in proportion to stakes. No correct place or unreadable damage refunds all stakes. Wipes do not score; only successful boss kills count. Rare bosses are optional. After the endboss and every subsequent boss, the host chooses Finish or Continue. There is no automatic payout, even when all bosses are scored. At the confirmed finish, unplayed bosses give no points and no deductions. Tied damage uses shared competition ranks (1, 1, 3). Requires WoW Damage Meter; do not reset it. Everyone must update to the same version.",
+    BOSS_DAMAGE_SERIES = "The host selects one boss. Predict damage places 1–3 (two places for two players). Join, pay, choose your ranking and get ready. Predictions and the boss can change before the pull; boss changes require synchronization and readiness again. The round settles automatically after the boss dies. Each correct place earns one point; the best score wins and ties split the pot. No correct prediction, a wipe or unreadable damage refunds stakes. Select the next boss to continue with the same participants. Unreturned refunds carry over as paid stakes. Requires WoW Damage Meter; do not reset it.",
     DAMAGE_RACE = "Predict damage places 1–3 (two places for two players), with a different player at each place. Each exact place earns one point. Highest score wins the pot; ties split it in proportion to stakes. Tied damage uses shared competition ranks (1, 1, 3). Zero points or unreadable damage refunds all stakes. Choose 1–30 minutes. Combat at 00:00 extends measurement until group combat ends. Do not reset the meter. Start outside combat. Death alone does not eliminate a player.",
     NEXT_PULL = "Predict the first group member to die during the next pull. Bets close when combat starts. Correct predictions share the pot in proportion to their stakes. If nobody dies or nobody picked the victim, stakes are refunded.",
     NEXT_BOSS = "Choose a boss and predict the first group member to die in that encounter. Bets close when the encounter starts. Correct predictions share the pot in proportion to their stakes. No death or no correct prediction means a refund.",
@@ -47,7 +48,11 @@ GambleRules = {
     ITEM_DROP = "Choose a boss and predict one of its listed drops. An item can only be assigned to one participant. A correct prediction wins the item jackpot. If nobody wins, the bank retains 20% of the current pot and the remainder rolls over to the next jackpot for this boss.",
     DOUBLE_OR_NOTHING = "All players pay the same stake and must be ready before the host starts. Everyone plays all configured rounds. Roll 1–100: 1–50 = OUT (0 points), 51–100 = SAFE (1 point). OUT does not eliminate you. After the final round, the player with the most points wins the pot. Tied leaders roll a tiebreaker: the highest roll wins; tied highest rolls roll again. No additional stake is charged.",
 }
-function Gamble:GetRules(mode)
+function Gamble:GetRules(mode,wager)
+    local context=wager or state.active
+    if mode=="RAID_NIGHT" or (context and context.raidNight and mode==context.mode) then
+        return "Raid Night: stake per boss x selected boss count is paid once. Each boss has its own pot, split equally between the predicted damage ranks (Top 3, or Top 2 with two players). Bank fee: 10% of each scored boss pot. Correct predictions share their rank's portion equally. Unclaimed rank portions belong to the bank; if nobody is correct, the bank keeps that boss pot. Unplayed bosses and unreadable results are refunded. Boss list and price are fixed when the lobby opens. The night settles after all bosses, or the host can Finish Raid Night outside combat."
+    end
     return "|cffffd100Rules|r\n" .. (GambleRules[mode] or "Select a bet type to view its rules.") .. "\n\nParticipants must be in the same party or raid. Payments and trade acceptance are manual. Only confirmed payments count."
 end
 
@@ -106,6 +111,7 @@ local function BetLabel(mode)
     return BET_TYPES[mode] and BET_TYPES[mode].label or BET_TYPES.NEXT_PULL.label
 end
 local function WagerLabel(wager)
+    if wager and wager.raidNight then return "Raid Night: "..#wager.bosses.." bosses" end
     if wager and wager.mode=="DAMAGE_RACE" then
         local seconds=tonumber(wager.damageDuration) or ((tonumber(tostring(wager.context or ""):match("Duration: (%d+)")) or 1)*60)
         return "Damage Race: "..string.format("%g",seconds/60).."min"
@@ -114,6 +120,7 @@ local function WagerLabel(wager)
         local boss=wager.bossName and wager.bossName~="" and wager.bossName or wager.encounterName
         if boss and boss~="" then return "Who dies first on "..boss.."?" end
     end
+    if wager and wager.mode=="BOSS_DAMAGE_SERIES" and wager.rankSingleBoss and wager.bossName and wager.bossName~="" then return "Boss Damage Top 3: "..wager.bossName end
     if wager and wager.mode=="ITEM_DROP" and wager.bossName and wager.bossName~="" then
         return "Item Drop: What will "..wager.bossName.." drop?"
     end
@@ -1339,6 +1346,8 @@ local function FinalizeCancel(fromHost)
 end
 
 local function NewActive(id, host, minimum, targetGUID, targetName, hostStake, mode, bossName, context, bossEncounterID)
+    local raidNight=mode=="RAID_NIGHT"
+    if raidNight then mode="BOSS_DAMAGE_SERIES" end
     BuildRoster()
     local snapshot = {}
     local units = {}
@@ -1353,6 +1362,15 @@ local function NewActive(id, host, minimum, targetGUID, targetName, hostStake, m
     local instanceName = BettingCreationInstanceName()
     if instanceName then instanceName=ResolveInstanceDataName(instanceName) end
     state.active = { id = id, host = host, minimum = minimum, bets = {}, snapshot = snapshot, units = units, seenDead = {}, locked = false, result = nil, meter = HasNativeMeterSession(), mode = mode or "NEXT_PULL", bossName = bossName or "", bossEncounterID = tonumber(bossEncounterID), context = context or "", instanceName = instanceName, bosses = seriesBosses, lootItems = wagerLoot, seriesResults = {}, paymentStatus = {}, createdAt = tonumber(tostring(id or ""):match("^(%d+)")) or time() }
+    if mode=="BOSS_DAMAGE_SERIES" then
+        state.active.rankSingleBoss=not raidNight;state.active.rankBossPool=seriesBosses;state.active.bosses=raidNight and seriesBosses or {}
+        if raidNight then state.active.raidNight=true;state.active.raidPerBoss=minimum/math.max(1,#seriesBosses);state.active.raidBankPercent=10 end
+        if bossName and bossName~="" then
+            local chosen={name=bossName,encounterID=tonumber(bossEncounterID)}
+            for _,boss in ipairs(seriesBosses) do if boss.name==bossName then chosen=boss;break end end
+            state.active.bosses={chosen}
+        end
+    end
     SetPaymentStatus(state.active, host, "PAID")
     state.active.awaitingStart = true
     state.wagers[#state.wagers + 1] = state.active
@@ -1366,7 +1384,7 @@ local function AnnounceWager(a)
     if not a or a.result or not SamePlayer(a.host, PlayerName()) then return end
     local hostBet
     for _, bet in pairs(a.bets or {}) do if SamePlayer(bet.bettor, a.host) then hostBet = bet; break end end
-    Send("OPEN", VERSION, a.id, a.mode, a.bossName or "", a.bossEncounterID or "", a.context or "", hostBet and hostBet.targetGUID or "", hostBet and hostBet.targetName or "", hostBet and hostBet.stake or a.minimum,a.setupPending and 1 or 0,a.instanceName or "")
+    Send("OPEN", VERSION, a.id, a.mode, a.bossName or "", a.bossEncounterID or "", a.context or "", hostBet and hostBet.targetGUID or "", hostBet and hostBet.targetName or "", hostBet and hostBet.stake or a.minimum,a.setupPending and 1 or 0,a.instanceName or "",a.rematchOf or "",a.rematchNoWinner and 1 or 0,a.rankSingleBoss and 1 or 0,a.raidNight and 1 or 0,a.raidPerBoss or "")
     if a.mode=="DAMAGE_RACE" and a.damageDuration then Send("DMG_CONFIG",a.id,a.damageDuration) end
     if a.mode=="DAMAGE_RACE" and a.locked and a.damageEndsAt and a.damageDuration then Send("DMG_START",a.id,a.damageDuration,a.damageEndsAt) end
     if a.mode == "BOSS_DAMAGE_SERIES" then Gamble:SendRankBossList(a) end
@@ -1385,7 +1403,7 @@ local function AnnounceWager(a)
     for _,preset in pairs(a.rematchParticipants or {}) do
         local _,confirmed=FindBetKey(a,preset.bettor)
         local bet=confirmed or preset
-        Send("REMATCH_PLAYER",a.id,bet.bettor,bet.targetGUID or "",bet.targetName or "",bet.stake,confirmed and "PAID" or "PENDING",a.rematchOf or "")
+        Send("REMATCH_PLAYER",a.id,bet.bettor,bet.targetGUID or "",bet.targetName or "",bet.stake,confirmed and "PAID" or "PENDING",a.rematchOf or "",a.rematchNoWinner and 1 or 0)
         for index,pick in ipairs(bet.picks or {}) do Send("REMATCH_PICK",a.id,bet.bettor,index,pick.guid,pick.name) end
     end
 end
@@ -1541,6 +1559,7 @@ function Gamble:BossListSynced(a,name)
     return a.rankListSignature==signature and a.rankListAcks and a.rankListAcks[CanonicalPlayerName(name)]==tostring(a.rankListRevision)..":"..signature
 end
 function Gamble:SendRankBossList(a)
+    if #a.bosses==0 then return end
     local signature=self:BossListSignature(a.bosses)
     if a.rankListSignature~=signature then
         a.rankListRevision=(a.rankListRevision or 0)+1
@@ -1550,6 +1569,15 @@ function Gamble:SendRankBossList(a)
     for i,boss in ipairs(a.bosses) do Send("RANK_LIST_ROW",a.id,i,boss.name,boss.encounterID or "",GambleData.IsRareBoss(boss) and 1 or 0,a.rankListRevision) end
     Send("RANK_LIST_END",a.id,a.rankListRevision,signature)
     self:BroadcastBossSyncStatus(a)
+end
+function Gamble:SelectDamageBoss(a,boss)
+    if not a or a.mode~="BOSS_DAMAGE_SERIES" or not SamePlayer(a.host,PlayerName()) or a.locked or a.result then return end
+    a.rankSingleBoss=true
+    if not a.rankBossPool then a.rankBossPool=a.bosses end
+    state.seriesPicks=GambleDamageBets:ReplaceBossList(a,{boss},state.active==a and state.seriesPicks or nil)
+    a.bossName=boss.name;a.bossEncounterID=boss.encounterID;a.context="Selected boss: "..boss.name
+    a.awaitingStart=true;a.readyStatus={};a.rankManualSyncNeeded=true;state.seriesStep=1
+    self:SendRankBossList(a);AnnounceWager(a);SaveSession();self:Refresh()
 end
 function Gamble:BossSyncCounts(a)
     local names={[CanonicalPlayerName(a.host)]=a.host}
@@ -1589,6 +1617,16 @@ function Gamble:RecordBossDamage(a,index,ranking,failureReason)
     if GambleDamageBets.bossPick and GambleDamageBets.bossPick.wager==a and GambleDamageBets.bossPick.index==index and GambleDamageBets.bossPickFrame then GambleDamageBets.bossPickFrame:Hide() end
     a.completedBosses=(a.completedBosses or 0)+1
     self:SendDamageRanking(a,index,ranking,failureReason)
+    if a.raidNight then
+        if failureReason then a.raidUnscoredBosses=a.raidUnscoredBosses or {};a.raidUnscoredBosses[index]=true end
+        local complete=true;for i=1,#a.bosses do if not a.rankResults[i] then complete=false;break end end
+        if complete then self:FinishRankDamage(a) else SaveSession();self:Refresh() end
+        return
+    end
+    if a.rankSingleBoss then
+        self:FinishRankDamage(a,failureReason~=nil,failureReason)
+        return
+    end
     local boss=a.bosses[index]
     if boss and IsConfiguredEndBoss(a,boss.encounterID,boss.name) then a.rankEndBossKilled=true end
     if a.rankEndBossKilled then GambleDamageBets:PromptFinish(self,a) end
@@ -1601,28 +1639,32 @@ function Gamble:SendDamageRanking(a,index,ranking,failureReason)
 end
 function Gamble:FinishRankDamage(a,invalid,reason,fromHost)
     if not a or a.result then return end
-    if not fromHost and a.mode=="BOSS_DAMAGE_SERIES" and a.rankMeasurementFailed then
+    if a.raidNight and not fromHost and not invalid and (a.rankPendingEncounter or GambleDamageBets.jobs[a.id] or (GambleDamageRace and GambleDamageRace:InCombat())) then Print("Wait until boss evaluation and combat have ended before settling Raid Night.");return end
+    if not fromHost and a.mode=="BOSS_DAMAGE_SERIES" and not a.raidNight and a.rankMeasurementFailed then
         invalid=true; reason=a.rankMeasurementFailed
     end
     GambleDamageBets:DismissFinish(a)
     if GambleDamageBets.bossPick and GambleDamageBets.bossPick.wager==a and GambleDamageBets.bossPickFrame then GambleDamageBets.bossPickFrame:Hide() end
     if not fromHost then
-        a.rankScores,a.rankPayouts,a.rankBest=GambleDamageBets:Score(a)
-        if invalid then a.rankPayouts={}; a.rankBest=0 end
+        if a.raidNight then a.rankScores,a.rankPayouts,a.rankBest,a.bankCut,a.raidRefunds=GambleRaidNight:Score(a,invalid)
+        else a.rankScores,a.rankPayouts,a.rankBest=GambleDamageBets:Score(a);if invalid then a.rankPayouts={};a.rankBest=0 end end
     end
-    local refund=invalid or (a.rankBest or 0)==0
+    local refund=invalid or (not a.raidNight and (a.rankBest or 0)==0)
     a.locked=true
     a.result={rankedDamage=true,damage=true,void=refund,
         name=refund and (reason or "Nobody predicted a correct place — all stakes will be refunded.") or ("Top-3 result — best score: "..a.rankBest)}
+    if a.raidNight then a.result.name="Raid Night settled - bank: "..Money(a.bankCut or 0).." (10% + unclaimed rank shares)" end
     a.seriesScores,a.seriesPayouts=a.rankScores,a.rankPayouts
     local selected=state.active; state.active=a
     local other={}; for _,payment in ipairs(state.payments) do if payment.wagerID~=a.id then other[#other+1]=payment end end
     BuildPayments(nil,refund); for _,payment in ipairs(other) do state.payments[#state.payments+1]=payment end
     if not fromHost and SamePlayer(a.host,PlayerName()) then
         for bettor,score in pairs(a.rankScores or {}) do Send("RANK_SCORE",a.id,bettor,score,(a.rankPayouts or {})[bettor] or 0) end
-        Send("RANK_END",a.id,invalid and 1 or 0,a.rankBest or 0,reason or "")
+        Send("RANK_END",a.id,invalid and 1 or 0,a.rankBest or 0,reason or "",a.bankCut or 0)
     end
-    if refund and (SamePlayer(a.host,PlayerName()) or OwnBet(a)) then
+    if a.raidNight and (SamePlayer(a.host,PlayerName()) or OwnBet(a)) then
+        self.damageResultNotice={id=a.id,raidNight=true,winner=true,headline="Raid Night results",detail="Bank: "..Money(a.bankCut or 0).." (10% + unclaimed rank shares)",topDamage="Your settlement: "..Money((a.rankPayouts or {})[PlayerName()] or 0)}
+    elseif refund and (SamePlayer(a.host,PlayerName()) or OwnBet(a)) then
         self.damageResultNotice={id=a.id,headline=invalid and "Damage Race cancelled" or "Nobody predicted correctly",detail=a.result.name,topDamage=""}
     elseif not refund and not SamePlayer(a.host,PlayerName()) and OwnBet(a) then
         local names,amounts={},{}
@@ -1727,7 +1769,8 @@ function Gamble:StartReadyBet(a, automatic)
     end
     for name,status in pairs(a.paymentStatus or {}) do if status~="PAID" then a.paymentStatus[name]=nil end end
     if a.mode=="DAMAGE_RACE" then self:StartDamageRace(); return end
-    a.awaitingStart=false; Send("BET_START",a.id,a.bossChoiceRevision or ""); SaveSession()
+    if a.raidNight then a.raidPlaces=GambleDamageBets:Places(a) end
+    a.awaitingStart=false; Send("BET_START",a.id,(a.rankSingleBoss or a.raidNight) and a.rankListRevision or a.bossChoiceRevision or "",a.raidPlaces or ""); SaveSession()
     if a.mode=="BOSS_DAMAGE_SERIES" and not a.testMode then GambleDamageBets:ScanBossTargets(self) end
 end
 function Gamble:StartDamageRace()
@@ -2090,7 +2133,7 @@ function Gamble:CreateUI()
     end); cancel:Hide(); self.cancelButton = cancel
     local finishSeries = MakeButton(f, 110, 24, "Finish Series")
     finishSeries:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -56, 16)
-    finishSeries:SetScript("OnClick", function() FinalizeSeries() end)
+    finishSeries:SetScript("OnClick", function() if state.active and state.active.raidNight then Gamble:FinishRankDamage(state.active) else FinalizeSeries() end end)
     finishSeries:Hide(); self.finishSeriesButton = finishSeries
 
     local winner = CreateFrame("Frame", "GambleWinnerFrame", UIParent, "BasicFrameTemplateWithInset")
@@ -2212,7 +2255,7 @@ function Gamble:CreateUI()
     rulesToggle:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     rulesToggle:SetScript("OnClick", function()
         local expanded = not inviteRules:IsShown()
-        inviteRules:SetText(Gamble:GetRules(invite.wager and invite.wager.mode))
+        inviteRules:SetText(Gamble:GetRules(invite.wager and invite.wager.mode,invite.wager))
         inviteRules:SetShown(expanded)
         invite:SetHeight(expanded and (250 + inviteRules:GetStringHeight()) or 225)
     end)
@@ -2220,17 +2263,38 @@ function Gamble:CreateUI()
     rulesToggle:SetScript("OnLeave", function() GameTooltip:Hide() end)
     invite:HookScript("OnHide", function() inviteRules:Hide(); invite:SetHeight(225) end)
     invite:Hide(); self.inviteFrame, self.inviteHost, self.inviteText = invite, inviteHost, inviteText
+    self.inviteJoinButton=joinButton
 end
 
 function Gamble:ShowWagerInvite(sender, wager)
+    if wager and wager.rematchOf and wager.rematchNoWinner then return end
     if not self.inviteFrame or not GambleDB.settings or GambleDB.settings.autoWagerPopup == false then return end
     local member = FindRosterByName(sender)
     local r, g, b = ClassColor(member and member.class)
     local color = string.format("|cff%02x%02x%02x", floor(r * 255), floor(g * 255), floor(b * 255))
+    self.inviteFrame.TitleText:SetText("Gamble - New Bet")
+    if self.inviteJoinButton then self.inviteJoinButton:SetText("View Bet & Join") end
     self.inviteHost:SetText(color .. DisplayName(sender) .. "|r opened a bet!")
     self.inviteText:SetText(WagerLabel(wager) .. "\nMinimum stake: " .. Money(wager.minimum) .. (wager.maxRounds and ("\nRounds: " .. wager.maxRounds) or "") .. "\n\nView the lobby and join?")
+    if wager.raidNight then self.inviteText:SetText(WagerLabel(wager).."\n"..Money(wager.raidPerBoss or 0).." x "..#wager.bosses.." bosses = "..Money(wager.minimum).."\nBank: 10% + unclaimed rank shares.\nView the lobby and join?") end
     self.inviteFrame.wager = wager
     self.inviteFrame:Show(); self.inviteFrame:Raise()
+end
+function Gamble:ShowNextRoundInvite(wager)
+    if not self.inviteFrame or not wager or not wager.rematchNoWinner or wager.setupPending or wager.locked or wager.result or wager.testMode or SamePlayer(wager.host,PlayerName()) then return end
+    local own=OwnBet(wager)
+    local preset
+    for _,bet in pairs(wager.rematchParticipants or {}) do if SamePlayer(bet.bettor,PlayerName()) then preset=bet;break end end
+    if not own and not preset then return end
+    local key=tostring(wager.rankSingleBoss and wager.rankListRevision or wager.bossChoiceRevision or 0)..":"..tostring(wager.bossName or "")
+    wager.nextRoundNotices=wager.nextRoundNotices or {}
+    if wager.nextRoundNotices[key] then return end
+    wager.nextRoundNotices[key]=true
+    self.inviteFrame.TitleText:SetText("Gamble - Next Bet Ready")
+    self.inviteHost:SetText(DisplayName(wager.host).." opened the next round!")
+    self.inviteText:SetText("No winner in the previous round.\nBoss: "..tostring(wager.bossName or "Next boss").."\n"..(own and "Your paid stake has been carried over." or "Your previous selection is prepared. Confirm your stake in the lobby.").."\nChoose your player and get ready.")
+    if self.inviteJoinButton then self.inviteJoinButton:SetText("Choose Prediction") end
+    self.inviteFrame.wager=wager;self.inviteFrame:Show();self.inviteFrame:Raise()
 end
 
 local function IsWinnerPayment(payment)
@@ -2290,12 +2354,13 @@ function Gamble:CarryRematchStakes(source,target)
     return changed
 end
 function Gamble:RematchWager(a,nextBoss)
-    local nextRound=nextBoss and a and SamePlayer(a.host,PlayerName()) and (a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING") and a.result and not a.result.cancelled and not a.result.ambiguous
+    local nextRound=nextBoss and a and SamePlayer(a.host,PlayerName()) and (a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING" or a.mode=="BOSS_DAMAGE_SERIES") and a.result and not a.result.cancelled and not a.result.ambiguous
     if not nextRound and not self:CanRematch(a) then return end
     local existing=a.rematchID and FindWager(a.rematchID)
     if existing then
         self:CarryRematchStakes(a,existing)
         if nextRound and not existing.locked and not existing.result then
+            if existing.mode=="BOSS_DAMAGE_SERIES" then self:SelectDamageBoss(existing,nextBoss);self:ShowWagerDetails(existing);return existing end
             existing.bossName=nextBoss.name;existing.bossEncounterID=nextBoss.encounterID;existing.context="Selected boss: "..nextBoss.name
             existing.rankManualSyncNeeded=true;self:SendBossChoiceSync(existing)
         end
@@ -2315,9 +2380,11 @@ function Gamble:RematchWager(a,nextBoss)
     end
     NewActive(id,a.host,a.minimum,nil,nil,own.stake,a.mode,a.bossName,a.context,a.bossEncounterID)
     local nextWager=state.active
-    for _,key in ipairs({"snapshot","bosses","lootItems","instanceName","damageDuration","rankBossPool","rankBossExcluded","testPlayers","testMode","hadTestBots"}) do nextWager[key]=copy(a[key]) end
+    for _,key in ipairs({"snapshot","bosses","lootItems","instanceName","damageDuration","rankBossPool","rankBossExcluded","rankSingleBoss","raidNight","raidPerBoss","raidPlaces","raidBankPercent","testPlayers","testMode","hadTestBots"}) do nextWager[key]=copy(a[key]) end
     nextWager.rematchParticipants=copy(a.bets);nextWager.rematchOf=a.id
+    nextWager.rematchNoWinner=self:CanRematch(a) and true or false
     if nextRound then nextWager.bossName=nextBoss.name;nextWager.bossEncounterID=nextBoss.encounterID;nextWager.context="Selected boss: "..nextBoss.name;nextWager.rankManualSyncNeeded=true end
+    if nextRound and nextWager.mode=="BOSS_DAMAGE_SERIES" then nextWager.rankSingleBoss=true;nextWager.bosses={copy(nextBoss)} end
     nextWager.testDrafts={};nextWager.testChoices={}
     nextWager.bets[PlayerName()]=copy(own)
     for _,bet in pairs(a.bets) do
@@ -2549,7 +2616,7 @@ function Gamble:RefreshWinnerPopup()
         self.winnerFrame.payment = nil
         self.winnerFrame.finalWagerID = damageNotice.id
         self.winnerFrame.noticeKey = (damageNotice.winner and "DAMAGE_WINNER:" or "DAMAGE_REFUND:") .. damageNotice.id
-        self.winnerFrame.TitleText:SetText("Gamble - Damage Race Result")
+        self.winnerFrame.TitleText:SetText(damageNotice.raidNight and "Gamble - Raid Night Results" or "Gamble - Damage Race Result")
         self.winnerHeadline:SetText(damageNotice.headline)
         self.winnerName:SetText(damageNotice.detail)
         self.winnerAmount:SetText(damageNotice.topDamage .. (damageNotice.winner and "" or "\nAll stakes will be refunded."))
@@ -2716,7 +2783,7 @@ end
 function Gamble:BuildTypeDropdown(level)
     if level ~= 1 then return end
     local query = self.searchBox and self.searchBox:GetText():lower() or ""
-    local order = { "NEXT_PULL", "NEXT_BOSS", "LAST_MAN_STANDING", "BOSS_HP_WIPE", "PULL_TIMER_DEATH", "TOTAL_DEATHS", "BOSS_SERIES", "ITEM_DROP", "DOUBLE_OR_NOTHING", "ROCK_PAPER_SCISSORS", "DAMAGE_RACE", "BOSS_DAMAGE_SERIES" }
+    local order = { "NEXT_PULL", "NEXT_BOSS", "LAST_MAN_STANDING", "BOSS_HP_WIPE", "PULL_TIMER_DEATH", "TOTAL_DEATHS", "BOSS_SERIES", "ITEM_DROP", "DOUBLE_OR_NOTHING", "ROCK_PAPER_SCISSORS", "DAMAGE_RACE", "BOSS_DAMAGE_SERIES", "RAID_NIGHT" }
     local found = false
     for _, key in ipairs(order) do
         local entry = BET_TYPES[key]
@@ -3270,6 +3337,7 @@ end
 function Gamble:ToggleSeriesBoss(name,included)
     local a=state.active
     if not a or a.mode~="BOSS_DAMAGE_SERIES" or not SamePlayer(a.host,PlayerName()) or a.awaitingStart==false or a.locked or a.result then return end
+    if a.raidNight and not a.setupPending then Print("Raid Night boss count and price are fixed once the lobby opens.");return end
     a.rankBossExcluded=a.rankBossExcluded or {}
     a.rankBossExcluded[name]=not included or nil
     local bosses={}
@@ -3284,6 +3352,10 @@ function Gamble:ToggleSeriesBoss(name,included)
         if not selectedName then for i=oldStep-1,1,-1 do if not a.rankBossExcluded[a.bosses[i].name] then selectedName=a.bosses[i].name;break end end end
     end
     state.seriesPicks=GambleDamageBets:ReplaceBossList(a,bosses,state.seriesPicks)
+    if a.raidNight then
+        a.minimum=a.raidPerBoss*#bosses
+        if a.testMode then for _,bet in pairs(a.bets) do bet.stake=a.minimum end end
+    end
     a.rankManualSyncNeeded=true
     state.seriesStep=1
     for i,boss in ipairs(bosses) do if boss.name==selectedName then state.seriesStep=i;break end end
@@ -3300,21 +3372,22 @@ function Gamble:RefreshLMSBossPicker()
     local a=state.active
     local mode=a and a.mode or state.selectedType
     local nextBoss=mode=="NEXT_BOSS"
-    self.seriesPopup.TitleText:SetText(nextBoss and "Gamble - Next Boss" or "Gamble - Last Man Standing Boss")
+    local damageBoss=mode=="BOSS_DAMAGE_SERIES"
+    self.seriesPopup.TitleText:SetText(damageBoss and "Gamble - Boss Damage Top 3" or nextBoss and "Gamble - Next Boss" or "Gamble - Last Man Standing Boss")
     local instance=a and a.instanceName or BettingCreationInstanceName()
-    local bosses=BOSS_FALLBACKS[ResolveInstanceDataName(instance or "")] or state.bosses
+    local bosses=BOSS_FALLBACKS[ResolveInstanceDataName(instance or "")] or (damageBoss and a and a.rankBossPool) or state.bosses
     local list={}
     for _,boss in ipairs(bosses) do if IsBossListEntry(instance,boss.name) then list[#list+1]=boss end end
     bosses=list
-    local canEdit=not a or (SamePlayer(a.host,PlayerName()) and PrePullChoiceEditable(a))
+    local canEdit=not a or (SamePlayer(a.host,PlayerName()) and (PrePullChoiceEditable(a) or (damageBoss and not a.locked and not a.result)))
     local canNext=a and SamePlayer(a.host,PlayerName()) and a.result and not a.result.cancelled and not a.result.ambiguous
     if a then
         local rematch=self:CanRematch(a)
-        if canEdit and a.bossName and a.bossName~="" and a.bossChoiceSignature~=self:BossListSignature({{name=a.bossName,encounterID=a.bossEncounterID}}) then self:SendBossChoiceSync(a) end
+        if not damageBoss and canEdit and a.bossName and a.bossName~="" and a.bossChoiceSignature~=self:BossListSignature({{name=a.bossName,encounterID=a.bossEncounterID}}) then self:SendBossChoiceSync(a) end
         self.seriesPopupScroll:SetPoint("BOTTOMRIGHT",-34,rematch and 110 or 74)
         self.activeBossCount:ClearAllPoints();self.activeBossCount:SetPoint("BOTTOMLEFT",18,rematch and 78 or 42)
         self.bossSyncStatus:ClearAllPoints();self.bossSyncStatus:SetPoint("BOTTOMLEFT",18,rematch and 52 or 16);self.bossSyncStatus:SetPoint("BOTTOMRIGHT",-18,rematch and 52 or 16)
-        self.activeBossCount:SetText("Active bosses: 1");self.activeBossCount:Show()
+        self.activeBossCount:SetText("Active bosses: "..((a.bossName and a.bossName~="") and 1 or 0));self.activeBossCount:Show()
         self.rankSyncButton:SetText("Sync Boss")
         self.rankSyncButton:SetShown(canEdit and not a.setupPending or false);self.rankSyncButton:SetEnabled(a.rankManualSyncNeeded and true or false)
         local synced,total
@@ -3366,6 +3439,7 @@ function Gamble:RefreshLMSBossPicker()
             local function choose()
                 local wager=state.active
                 if wager and wager.result and SamePlayer(wager.host,PlayerName()) then Gamble:RematchWager(wager,row.boss);return end
+                if wager and wager.mode=="BOSS_DAMAGE_SERIES" then Gamble:SelectDamageBoss(wager,row.boss);return end
                 if wager and (not SamePlayer(wager.host,PlayerName()) or not PrePullChoiceEditable(wager)) then return end
                 state.selectedBoss=row.boss
                 if wager then
@@ -3400,7 +3474,7 @@ end
 function Gamble:RefreshSeriesPopup()
     if self.frame and not self.frame:IsShown() then if self.seriesPopup then self.seriesPopup:Hide() end;return end
     local mode=state.active and state.active.mode or state.selectedType
-    if mode=="LAST_MAN_STANDING" or mode=="NEXT_BOSS" then self:RefreshLMSBossPicker();return end
+    if mode=="LAST_MAN_STANDING" or mode=="NEXT_BOSS" or (mode=="BOSS_DAMAGE_SERIES" and not (state.active and state.active.raidNight)) then self:RefreshLMSBossPicker();return end
     for _,row in ipairs(self.lmsBossRows or {}) do row:Hide() end
     self.seriesPopup.TitleText:SetText("Gamble - Boss Picks")
     if not self.seriesPopup or not self.seriesPopup:IsShown() then return end
@@ -3425,7 +3499,7 @@ function Gamble:RefreshSeriesPopup()
             self.bossSyncStatus:SetText(synced and ((synced==total and "|cff55ff55" or "|cffffcc55").."Clients synced: "..synced.."/"..total..(synced==total and " - All synced|r" or " - Waiting|r")) or "Clients synced: waiting for host")
         end
     end
-    local hostSelect=a and a.mode=="BOSS_DAMAGE_SERIES" and SamePlayer(a.host,PlayerName()) and a.awaitingStart~=false and not a.locked and not a.result
+    local hostSelect=a and a.mode=="BOSS_DAMAGE_SERIES" and (not a.raidNight or a.setupPending) and SamePlayer(a.host,PlayerName()) and a.awaitingStart~=false and not a.locked and not a.result
     local activeIndices={}
     for i,boss in ipairs(bosses or {}) do activeIndices[boss.name]=i end
     if hostSelect then
@@ -3912,11 +3986,11 @@ function Gamble:Refresh()
     end
     local bossMode = a and (a.mode == "NEXT_BOSS" or a.mode == "LAST_MAN_STANDING" or a.mode == "ITEM_DROP" or IsEncounterBetMode(a.mode))
     local itemMode = a and a.mode == "ITEM_DROP"
-    local seriesEditing = (a and IsBossSeries(a.mode) and not a.result) and true or false
+    local seriesEditing = (a and IsBossSeries(a.mode) and not a.rankSingleBoss and not a.result) and true or false
     local seriesBosses = a and IsBossSeries(a.mode) and a.bosses or state.bosses
     self:RefreshSeriesSummary(seriesEditing or (a and a.mode=="BOSS_DAMAGE_SERIES" and a.result and not a.result.cancelled), seriesBosses)
     local pickerMode=a and a.mode or state.selectedType
-    local lmsPicker=pickerMode=="LAST_MAN_STANDING" or pickerMode=="NEXT_BOSS"
+    local lmsPicker=pickerMode=="LAST_MAN_STANDING" or pickerMode=="NEXT_BOSS" or (pickerMode=="BOSS_DAMAGE_SERIES" and not (a and a.raidNight))
     if lmsPicker then self:RefreshLMSBossPicker() end
     self.previousBossButton:SetShown(seriesEditing); self.nextBossButton:SetShown(seriesEditing)
     if self.seriesNavigationBackground then self.seriesNavigationBackground:SetShown(seriesEditing) end
@@ -3938,10 +4012,10 @@ function Gamble:Refresh()
     self.copperBox:SetShown(configured and true or false)
     self.actionButton:SetShown(configured and true or false)
     if self.stakeBackground then self.stakeBackground:SetShown(configured and true or false) end
-    local canFinishSeries = a and IsBossSeries(a.mode) and a.locked and not a.result and SamePlayer(a.host, PlayerName())
+    local canFinishSeries = a and IsBossSeries(a.mode) and not a.rankSingleBoss and a.locked and not a.result and SamePlayer(a.host, PlayerName())
     self.cancelButton:SetShown(a and SamePlayer(a.host, PlayerName()) and (a.result or not a.locked or canFinishSeries))
     self.cancelButton:Enable(); self.cancelButton:SetText(a and a.result and "Delete Bet" or (a and a.cancelVote and "Withdraw cancellation request" or "Cancel Bet"))
-    if self.finishSeriesButton then self.finishSeriesButton:SetShown(canFinishSeries and not a.cancelVote or false) end
+    if self.finishSeriesButton then self.finishSeriesButton:SetShown(canFinishSeries and not a.cancelVote or false);self.finishSeriesButton:SetText(a and a.raidNight and "Finish Raid Night" or "Finish Series") end
     if not a then
         if not state.selectedType then
             self.status:SetText("Search above and select a bet type.")
@@ -3973,13 +4047,19 @@ function Gamble:Refresh()
         if SamePlayer(a.host, PlayerName()) then
             if IsBossSeries(a.mode) then
                 local boss = a.bosses[state.seriesStep]
-                self.status:SetText(a.mode=="BOSS_DAMAGE_SERIES" and "Choose the included bosses, then click Open Lobby." or (SeriesPicksComplete(state.seriesPicks, a.bosses) and "Setup complete – open the lobby for participation." or (boss and ("Boss " .. state.seriesStep .. "/" .. #a.bosses .. ": " .. boss.name .. " – choose your prediction.") or "No boss list available.")))
+                self.status:SetText(a.mode=="BOSS_DAMAGE_SERIES" and "Select one boss on the right, then click Open Lobby." or (SeriesPicksComplete(state.seriesPicks, a.bosses) and "Setup complete – open the lobby for participation." or (boss and ("Boss " .. state.seriesStep .. "/" .. #a.bosses .. ": " .. boss.name .. " – choose your prediction.") or "No boss list available.")))
+                if a.raidNight then
+                    a.raidPerBoss=CurrentStake();a.minimum=a.raidPerBoss*#a.bosses
+                    if a.testMode then for _,bet in pairs(a.bets) do bet.stake=a.minimum end end
+                    self.status:SetText("Per boss: "..Money(a.raidPerBoss).." x "..#a.bosses.." bosses = "..Money(a.minimum).." per player\nBank: 10% + unclaimed rank shares. Unplayed bosses are refunded.")
+                end
             elseif a.mode == "ITEM_DROP" then
                 self.status:SetText(not state.selectedBoss and "Select the boss, then your item." or WagerLabel({mode="ITEM_DROP",bossName=state.selectedBoss.name}).." Choose your item.")
             else
                 self.status:SetText((a.mode == "NEXT_BOSS" or a.mode == "LAST_MAN_STANDING" or IsEncounterBetMode(a.mode)) and "Select the boss and your prediction, then open the lobby." or "Choose your prediction, then open the lobby.")
             end
             self.actionButton:SetText("Open Lobby"); self.actionButton:Enable()
+            if a.rankSingleBoss and #a.bosses~=1 then self.actionButton:Disable();self.actionButton:SetText("Choose Boss First") end
             if IsBossSeries(a.mode) and a.mode~="BOSS_DAMAGE_SERIES" and not SeriesPicksComplete(state.seriesPicks, a.bosses) then self.actionButton:Disable() end
             if not IsBossSeries(a.mode) and not state.selectedGUID then self.actionButton:Disable(); self.actionButton:SetText("Choose Prediction First") end
             if (a.mode == "NEXT_BOSS" or a.mode == "LAST_MAN_STANDING" or a.mode == "ITEM_DROP" or IsEncounterBetMode(a.mode)) and not state.selectedBoss then self.actionButton:Disable(); self.actionButton:SetText("Choose Boss First") end
@@ -3994,6 +4074,7 @@ function Gamble:Refresh()
         end
     elseif a.result then
         self.status:SetText(a.result.encounterBet and (a.result.ambiguous and a.result.name or ("Result: " .. tostring(a.result.outcome or "finished"))) or (a.result.lms and (a.result.void and a.result.name or ("LAST MAN STANDING: " .. a.result.name)) or (a.result.series and "Boss series complete – see the final scores below." or (a.result.item and (a.result.itemMiss and "No correct item prediction – jackpot rolls over." or ("Match: " .. a.result.name)) or (a.result.void and ("Bet finished: " .. a.result.name) or ("Result: " .. DisplayName(a.result.name) .. " died first."))))))
+        if a.raidNight then self.status:SetText(a.result.name) end
         if a.result.encounterBet and a.result.ambiguous and SamePlayer(a.host, PlayerName()) then
             self.actionButton:SetText(state.selectedGUID and "Confirm Host Result" or "Choose Winning Option")
             self.actionButton:SetEnabled(EncounterOption(a.mode, state.selectedGUID) and true or false)
@@ -4006,7 +4087,7 @@ function Gamble:Refresh()
                 self.rematchButton=button
             end
             self.rematchButton:ClearAllPoints()
-            if a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING" then
+            if a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING" or a.rankSingleBoss then
                 self.rematchButton:SetParent(self.seriesPopup);self.rematchButton:SetPoint("BOTTOM",0,12)
             else self.rematchButton:SetParent(self.frame);self.rematchButton:SetPoint("BOTTOMRIGHT",-56,16) end
             self.rematchButton:SetText(a.rematchID and "Open Rematch" or "Rematch (No Winner)");self.rematchButton:Show()
@@ -4071,6 +4152,7 @@ function Gamble:Refresh()
                 self.seriesSelectedFace:Show()
                 self.status:ClearAllPoints();self.status:SetPoint("TOPLEFT",92,-143);self.status:SetPoint("TOPRIGHT",-18,-143);self.status:SetJustifyH("LEFT")
                 self.status:SetText(boss.name.."\nChoose the player rankings for this boss.")
+                if a.raidNight then self.status:SetText(boss.name.." - Raid Night\n"..Money(a.raidPerBoss).." x "..#a.bosses.." = "..Money(a.minimum).." per player\nBank: 10% + unclaimed rank shares.") end
             end
         end
         local enteredStake = CurrentStake()
@@ -4305,6 +4387,11 @@ function Gamble:PrimaryAction()
     local stake = CurrentStake()
     local a = state.active
     local mode=a and a.mode or state.selectedType
+    if (not a and mode=="RAID_NIGHT") or (a and a.raidNight and a.setupPending) then
+        if stake<=0 then Print("Choose a positive stake per boss.");return end
+        if a then a.raidPerBoss=stake;a.minimum=stake*#a.bosses;stake=a.minimum
+        else stake=stake*#state.bosses end
+    end
     if not a and mode=="ITEM_DROP" and state.allBossesDefeated then Print("All bosses are DOWN. Clear boss progress before creating a bet for a fresh run.");return end
     if mode=="ITEM_DROP" and state.selectedBoss and state.selectedBoss.defeated and (not a or a.setupPending) then
         Print("This boss is DOWN. Clear boss progress before creating a bet for a fresh run.");return
@@ -4312,24 +4399,25 @@ function Gamble:PrimaryAction()
     if not a and GambleInstanceBrowser and (IsBossSeries(mode) or mode=="NEXT_BOSS" or mode=="LAST_MAN_STANDING" or mode=="ITEM_DROP" or IsEncounterBetMode(mode)) and (not state.preselectedInstance or state.instanceBrowserOpen) then
         Print("Choose Dungeons or Raids, then select an instance first.");return
     end
-    local moneyNeeded = stake
+    local moneyNeeded = (not a and mode=="RAID_NIGHT") and 0 or stake
     if a then local prior = OwnBet(a); if prior then moneyNeeded = max(0, stake - prior.stake) end end
     if moneyNeeded > PlayerMoney() then Print("Not enough gold for this increase. Available: " .. Money(PlayerMoney()) .. "."); return end
     if not a then
         if not state.selectedType then Print("Select a bet type above first."); return end
         if GambleDamageBets:IsMode(state.selectedType) and (not GambleDamageRace or not GambleDamageRace:Available()) then Print("Damage Race unavailable: neither WoW Damage Meter nor readable combat logs are exposed."); return end
-        if state.selectedType=="BOSS_DAMAGE_SERIES" and (not GambleDamageRace:NativeAvailable() or #state.bosses==0) then Print("Boss Damage Series requires WoW Damage Meter and a remaining boss list."); return end
+        if (state.selectedType=="BOSS_DAMAGE_SERIES" or state.selectedType=="RAID_NIGHT") and (not GambleDamageRace:NativeAvailable() or #state.bosses==0) then Print("Boss Damage requires WoW Damage Meter and a remaining boss list."); return end
         if stake <= 0 and state.selectedType~="DAMAGE_RACE" then Print("The stake must be greater than 0."); return end
         local raceMinutes=state.selectedType=="DAMAGE_RACE" and tonumber(GambleDamageRace.duration:GetText()) or nil
         if state.selectedType=="DAMAGE_RACE" and (not raceMinutes or raceMinutes~=floor(raceMinutes) or raceMinutes<1 or raceMinutes>30) then Print("Duration must be 1–30 whole minutes.");return end
-        if GambleBankSecurity and stake>0 then
+        if GambleBankSecurity and stake>0 and state.selectedType~="RAID_NIGHT" then
             local allowed, reason = GambleBankSecurity:CanCreateFinancialObligation(stake, stake)
             if not allowed then Print("BET BLOCKED – " .. tostring(reason) .. ". Open Bank to check coverage and obligations."); return end
         end
         local id = tostring(time()) .. "-" .. tostring(math.random(1000, 9999))
         NewActive(id, PlayerName(), stake, nil, nil, stake, state.selectedType, "", "Lobby setup in progress", nil)
         if GambleBankSecurity and stake>0 then
-            local registered, reason = GambleBankSecurity:RegisterWager(id, stake, stake)
+            local registerStake=state.active.raidNight and 0 or stake
+            local registered, reason = GambleBankSecurity:RegisterWager(id, registerStake, registerStake)
             if not registered then RemoveWager(state.active); state.active = nil; Print("BET BLOCKED – " .. tostring(reason)); self:Refresh(); return end
         end
         state.active.setupPending = true
@@ -4347,8 +4435,15 @@ function Gamble:PrimaryAction()
             Print("Waiting for the host to open and synchronize the boss list.");return
         end
         if a.setupPending and SamePlayer(a.host, PlayerName()) then
+            if a.raidNight and GambleBankSecurity then
+                local ok,reason=GambleBankSecurity:CanCreateFinancialObligation(stake,stake)
+                if not ok then Print("Raid Night blocked: "..tostring(reason));return end
+                local registered=GambleBankSecurity:RegisterDeposit(a.id,PlayerName(),stake)
+                if not registered then Print("Raid Night deposit could not be reserved.");return end
+            end
             if not IsBossSeries(a.mode) and not state.selectedGUID then Print("Select a prediction first."); return end
             if (a.mode == "NEXT_BOSS" or a.mode == "LAST_MAN_STANDING" or a.mode == "ITEM_DROP" or IsEncounterBetMode(a.mode)) and not state.selectedBoss then Print("Select a boss first."); return end
+            if a.rankSingleBoss and #a.bosses~=1 then Print("Select one boss first.");return end
             if IsBossSeries(a.mode) and not SeriesPicksComplete(state.seriesPicks, a.bosses) then Print("Select a prediction for each boss."); return end
             if a.mode == "NEXT_BOSS" or a.mode == "LAST_MAN_STANDING" or a.mode == "ITEM_DROP" or IsEncounterBetMode(a.mode) then
                 a.bossName, a.context, a.bossEncounterID = BossContext()
@@ -4358,6 +4453,7 @@ function Gamble:PrimaryAction()
                 for _, item in ipairs(state.lootItems) do a.lootItems[#a.lootItems + 1] = { id = item.id, name = item.name, link = item.link, icon = item.icon, evidence=item.evidence, sourceNPC=item.sourceNPC, lootSamples=item.lootSamples } end
             end
             a.setupPending = nil
+            if a.raidNight then a.context="Raid Night: "..#a.bosses.." bosses; bank: 10% + unclaimed rank shares.";SetMoneyBoxes(a.minimum) end
             if a.mode == "DAMAGE_RACE" then
                 local minutes = tonumber(GambleDamageRace.duration:GetText())
                 if not minutes or minutes ~= floor(minutes) or minutes < 1 or minutes > 30 then a.setupPending = true; Print("Duration must be 1–30 whole minutes."); return end
@@ -4384,6 +4480,7 @@ function Gamble:PrimaryAction()
         if not state.selectedGUID and not IsBossSeries(a.mode) then Print(" an "); return end
         if (a.locked and not IsBossSeries(a.mode)) or a.result then return end
         if stake < a.minimum then Print("Minimum stake: " .. Money(a.minimum)); return end
+        if a.raidNight and stake~=a.minimum then Print("Raid Night requires the same total stake from every player: "..Money(a.minimum));return end
         if a.mode == "LAST_MAN_STANDING" and stake ~= a.minimum then Print("Last Man Standing requires the same exact stake from everyone: " .. Money(a.minimum)); return end
         local previousBet = OwnBet(a)
         if previousBet and stake < previousBet.stake then Print("Stakes can only be increased. Previously confirmed: " .. Money(previousBet.stake) .. "."); return end
@@ -4723,6 +4820,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
                 a.bossName=p[5];a.bossEncounterID=tonumber(p[6]);a.context=p[7] or ""
                 a.bossChoiceRevision=revision;a.bossChoiceSignature=signature
                 Send("BOSS_SYNC_ACK",a.id,revision,signature)
+                self:ShowNextRoundInvite(a)
             elseif tonumber(p[3])==a.bossChoiceRevision and p[4]==a.bossChoiceSignature then
                 local synced,total=tonumber(p[5]),tonumber(p[6])
                 if synced and total and synced>=0 and total>=synced then a.rankSyncCounts={synced=synced,total=total} end
@@ -4738,6 +4836,8 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             if command=="REMATCH_PLAYER" then
                 local stake=tonumber(p[6]);if not stake or stake<a.minimum then return end
                 a.rematchParticipants[p[3]]={bettor=p[3],targetGUID=p[4]~="" and p[4] or nil,targetName=p[5],stake=stake,picks={}}
+                a.rematchOf=p[8]~="" and p[8] or a.rematchOf
+                if p[9] then a.rematchNoWinner=p[9]=="1" end
                 local _,bet=FindBetKey(a,p[3])
                 if p[7]=="PAID" and not bet then
                     bet={bettor=p[3],targetGUID=p[4]~="" and p[4] or nil,targetName=p[5],stake=stake,picks={}}
@@ -4752,6 +4852,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
                 if not bet and SamePlayer(p[3],PlayerName()) and self.uiTab=="DETAIL" and self.detailWagerID==a.id then
                     state.selectedGUID=p[4]~="" and p[4] or nil;state.selectedName=p[5];SetMoneyBoxes(stake)
                 end
+                if SamePlayer(p[3],PlayerName()) then self:ShowNextRoundInvite(a) end
             else
                 local bet=a.rematchParticipants[p[3]];local index=tonumber(p[4])
                 if bet and index and index>=1 and index<=#a.bosses then
@@ -4801,6 +4902,8 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
     end
     if command == "BET_START" then
         local a=FindWager(p[2])
+        if a and (a.rankSingleBoss or a.raidNight) and p[3] and p[3]~="" and tonumber(p[3])~=a.rankListRevision then return end
+        if a and a.raidNight then a.raidPlaces=tonumber(p[4]) or a.raidPlaces end
         if a and (a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING") and p[3] and p[3]~="" and tonumber(p[3])~=a.bossChoiceRevision then return end
         if a and SamePlayer(sender,a.host) and not a.result then a.awaitingStart=false; a.setupPending=nil; SaveSession(); self:Refresh() end
         return
@@ -4976,7 +5079,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
                 popup.status="Tipp nicht übernommen: Boss bereits gepullt oder Tipp ungültig."
                 GambleDamageBets:RenderBossPick()
             end
-        elseif command=="RANK_LIST_BEGIN" and a.mode=="BOSS_DAMAGE_SERIES" and a.awaitingStart~=false then
+        elseif command=="RANK_LIST_BEGIN" and a.mode=="BOSS_DAMAGE_SERIES" and (a.awaitingStart~=false or (a.rankSingleBoss and not a.locked)) then
             local count=tonumber(p[3]); if not count or count<1 or count>100 then return end
             local revision=tonumber(p[4])
             if not revision or revision<(a.rankListRevision or 0) then return end
@@ -4989,12 +5092,18 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             if tonumber(p[3])~=list.revision or p[4]~=list.signature then return end
             for i=1,list.count do if not list.rows[i] then return end end
             if self:BossListSignature(list.rows)~=list.signature then a.rankIncomingBosses=nil;return end
-            if a.awaitingStart==false or a.locked then a.rankIncomingBosses=nil;return end
+            if (a.awaitingStart==false and not a.rankSingleBoss) or a.locked then a.rankIncomingBosses=nil;return end
+            local changed=a.rankListSignature~=list.signature
             local remapped=GambleDamageBets:ReplaceBossList(a,list.rows,state.active==a and state.seriesPicks or nil)
             if state.active==a then state.seriesPicks=remapped;state.seriesStep=1;state.selectedGUID=nil;state.selectedName=nil end
             a.rankIncomingBosses=nil
             a.rankListRevision=list.revision;a.rankListSignature=list.signature
+            if a.rankSingleBoss and #list.rows==1 then
+                a.bossName=list.rows[1].name;a.bossEncounterID=list.rows[1].encounterID;a.context="Selected boss: "..a.bossName
+                if changed then a.awaitingStart=true end
+            end
             Send("RANK_LIST_ACK",a.id,list.revision,list.signature)
+            if a.rankSingleBoss then self:ShowNextRoundInvite(a) end
         elseif command=="RANK_LOCK" and a.mode=="BOSS_DAMAGE_SERIES" then
             local index=tonumber(p[3]); if not index or not a.bosses[index] then return end
             a.locked=true; a.currentSeriesBoss=index; GambleDamageBets:LockBossPick(a,index)
@@ -5027,6 +5136,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             a.rankScores[p[3]]=score; if payout>0 then a.rankPayouts[p[3]]=payout end
         elseif command=="RANK_END" then
             a.rankBest=tonumber(p[4]) or 0
+            if a.raidNight then a.bankCut=tonumber(p[6]) or 0 end
             self:FinishRankDamage(a,p[3]=="1",p[5]~="" and p[5] or nil,true)
             return
         end
@@ -5044,6 +5154,9 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             known.bossName,known.bossEncounterID,known.context=bossName or "",bossEncounterID,context or ""
             if p[11] then known.setupPending=p[11]=="1" or nil end
             if p[12] and p[12]~="" then known.instanceName=ResolveInstanceDataName(p[12]) end
+            if p[15] then known.rankSingleBoss=p[15]=="1" end
+            if p[16] then known.raidNight=p[16]=="1";known.raidPerBoss=tonumber(p[17]);if known.raidNight then known.minimum=floor(stake) end end
+            if known.raidNight and self.inviteFrame and self.inviteFrame:IsShown() and self.inviteFrame.wager==known then self:ShowWagerInvite(sender,known) end
             SaveSession();self:Refresh()
         elseif not known then
             state.selectedType = mode
@@ -5057,6 +5170,10 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             if p[11] then state.active.setupPending=p[11]=="1" or nil
             elseif not targetGUID or targetGUID == "" then state.active.setupPending = true end
             if p[12] and p[12]~="" then state.active.instanceName=ResolveInstanceDataName(p[12]) end
+            if p[13] and p[13]~="" then state.active.rematchOf=p[13];state.active.rematchNoWinner=p[14]=="1" end
+            if p[15] then state.active.rankSingleBoss=p[15]=="1" end
+            if p[16] then state.active.raidNight=p[16]=="1";state.active.raidPerBoss=tonumber(p[17]) end
+            if mode=="BOSS_DAMAGE_SERIES" and not state.active.rankSingleBoss then state.active.bosses=state.active.rankBossPool or state.bosses end
             Print(sender .. " opened a bet (minimum " .. Money(stake) .. ").")
             local openedWager = state.active
             self:Refresh()
@@ -5128,6 +5245,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         end
     elseif command == "SERIES_JOIN_BEGIN" then
         local a, totalStake, additionalStake, count = FindWager(p[2]), tonumber(p[3]), tonumber(p[4]), tonumber(p[5])
+        if a and a.raidNight and SamePlayer(a.host,PlayerName()) and totalStake~=a.minimum then AnnounceWager(a);return end
         if a and a.mode=="BOSS_DAMAGE_SERIES" and SamePlayer(a.host,PlayerName()) and (a.setupPending or (a.rankListRevision and (tonumber(p[6])~=a.rankListRevision or p[7]~=a.rankListSignature))) then
             self:SendRankBossList(a);return
         end

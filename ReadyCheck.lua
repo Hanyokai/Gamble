@@ -97,7 +97,8 @@ function Ready:Render(main,wager,visible,same,me,send)
         if wager.result and wager.result.rankedDamage then
             local score=(wager.rankScores or {})[name] or 0
             local winner=not wager.result.void and score==(wager.rankBest or 0) and score>0
-            row.ready:SetText((winner and "|cff55ff55GEWINNER · " or "|cffffffff")..score.." Punkte|r")
+            if wager.raidNight then row.ready:SetText(((wager.rankPayouts or {})[name] and (wager.rankPayouts or {})[name]>0 and "|cff55ff55" or "|cffffffff")..score.." correct|r")
+            else row.ready:SetText((winner and "|cff55ff55GEWINNER · " or "|cffffffff")..score.." Punkte|r") end
         end
         row:Show()
     end
