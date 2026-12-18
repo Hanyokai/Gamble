@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.01"
+local ADDON_VERSION = "0.23.02"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1461,9 +1461,9 @@ local function NewActive(id, host, minimum, targetGUID, targetName, hostStake, m
     if instanceName then instanceName=ResolveInstanceDataName(instanceName) end
     state.active = { id = id, host = host, minimum = minimum, bets = {}, snapshot = snapshot, units = units, seenDead = {}, locked = false, result = nil, meter = HasNativeMeterSession(), mode = mode or "NEXT_PULL", bossName = bossName or "", bossEncounterID = tonumber(bossEncounterID), context = context or "", instanceName = instanceName, bosses = seriesBosses, lootItems = wagerLoot, seriesResults = {}, paymentStatus = {}, createdAt = tonumber(tostring(id or ""):match("^(%d+)")) or time() }
     if mode=="BOSS_DAMAGE_SERIES" then
-        state.active.rankSingleBoss=not raidNight;state.active.rankBossPool=seriesBosses;state.active.bosses=raidNight and seriesBosses or {}
+        state.active.rankSingleBoss=false;state.active.rankBossPool=seriesBosses;state.active.bosses=seriesBosses
         if raidNight then state.active.raidNight=true;state.active.raidPerBoss=minimum/math.max(1,#seriesBosses);state.active.raidBankPercent=10 end
-        if bossName and bossName~="" then
+        if state.active.rankSingleBoss and bossName and bossName~="" then
             local chosen={name=bossName,encounterID=tonumber(bossEncounterID)}
             for _,boss in ipairs(seriesBosses) do if boss.name==bossName then chosen=boss;break end end
             state.active.bosses={chosen}
@@ -1671,6 +1671,15 @@ function Gamble:SendRankBossList(a)
 end
 function Gamble:SelectDamageBoss(a,boss)
     if not a or a.mode~="BOSS_DAMAGE_SERIES" or not SamePlayer(a.host,PlayerName()) or a.locked or a.result then return end
+    if not a.rankSingleBoss then
+        for i,entry in ipairs(a.bosses or {}) do if entry.name==boss.name then
+            state.seriesStep=i
+            local pick=state.seriesPicks[i];state.selectedGUID=pick and pick.guid;state.selectedName=pick and pick.name
+            self:Refresh();return
+        end end
+        return
+    end
+    if #a.bosses==1 and a.bosses[1].name==boss.name then return end
     a.rankSingleBoss=true
     if not a.rankBossPool then a.rankBossPool=a.bosses end
     state.seriesPicks=GambleDamageBets:ReplaceBossList(a,{boss},state.active==a and state.seriesPicks or nil)
@@ -3595,7 +3604,7 @@ end
 function Gamble:RefreshSeriesPopup()
     if self.frame and not self.frame:IsShown() then if self.seriesPopup then self.seriesPopup:Hide() end;return end
     local mode=state.active and state.active.mode or state.selectedType
-    if mode=="LAST_MAN_STANDING" or mode=="NEXT_BOSS" or (mode=="BOSS_DAMAGE_SERIES" and not (state.active and state.active.raidNight)) then self:RefreshLMSBossPicker();return end
+    if mode=="LAST_MAN_STANDING" or mode=="NEXT_BOSS" or (mode=="BOSS_DAMAGE_SERIES" and state.active and state.active.rankSingleBoss) then self:RefreshLMSBossPicker();return end
     for _,row in ipairs(self.lmsBossRows or {}) do row:Hide() end
     self.seriesPopup.TitleText:SetText("Gamble - Boss Picks")
     if not self.seriesPopup or not self.seriesPopup:IsShown() then return end
@@ -4121,7 +4130,7 @@ function Gamble:Refresh()
     local seriesBosses = a and IsBossSeries(a.mode) and a.bosses or state.bosses
     self:RefreshSeriesSummary(seriesEditing or (a and a.mode=="BOSS_DAMAGE_SERIES" and a.result and not a.result.cancelled), seriesBosses)
     local pickerMode=a and a.mode or state.selectedType
-    local lmsPicker=pickerMode=="LAST_MAN_STANDING" or pickerMode=="NEXT_BOSS" or (pickerMode=="BOSS_DAMAGE_SERIES" and not (a and a.raidNight))
+    local lmsPicker=pickerMode=="LAST_MAN_STANDING" or pickerMode=="NEXT_BOSS" or (pickerMode=="BOSS_DAMAGE_SERIES" and a and a.rankSingleBoss)
     if lmsPicker then self:RefreshLMSBossPicker() end
     self.previousBossButton:SetShown(seriesEditing); self.nextBossButton:SetShown(seriesEditing)
     if self.seriesNavigationBackground then self.seriesNavigationBackground:SetShown(seriesEditing) end

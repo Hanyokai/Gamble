@@ -21,7 +21,10 @@ function Ready:HasPredictions(wager,name,same)
     return false
 end
 function Ready:IsReady(wager,name,same)
-    if not self:IsPaid(wager,name,same) or not self:HasPredictions(wager,name,same) then return false end
+    if not self:IsPaid(wager,name,same) then return false end
+    -- Accepted participants stay ready while browsing/editing future bosses in a running night.
+    if wager.raidNight and wager.awaitingStart==false and not wager.result then return true end
+    if not self:HasPredictions(wager,name,same) then return false end
     if same(wager.host,name) then return true end
     for player,value in pairs(wager.readyStatus or {}) do if same(player,name) then return value==true end end
     return false
