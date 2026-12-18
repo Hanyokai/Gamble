@@ -46,7 +46,7 @@ function T:Refresh()
     self.ready:SetEnabled(v.cancel or not v.locked);self.submit:SetEnabled(not v.locked)
     self.ready:SetText(v.cancel and 'Approve cancellation' or v.ready and 'Not ready' or 'Ready')
     self.roll:SetShown(v.mode=='DOUBLE_OR_NOTHING');self.result:SetShown(v.mode~='DOUBLE_OR_NOTHING' and v.mode~='ROCK_PAPER_SCISSORS')
-    self.previousBoss:SetShown(v.mode=='BOSS_DAMAGE_SERIES');self.nextBoss:SetShown(v.mode=='BOSS_DAMAGE_SERIES')
+    self.previousBoss:SetShown(v.series or v.mode=='BOSS_DAMAGE_SERIES');self.nextBoss:SetShown(v.series or v.mode=='BOSS_DAMAGE_SERIES')
     local options=v.options or {}
     local grid=GambleUIStyle:PlayerGrid(#options,416)
     for i,option in ipairs(options) do

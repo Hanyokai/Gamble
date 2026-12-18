@@ -10,6 +10,7 @@ function Ready:IsPaid(wager,name,same)
     return false
 end
 function Ready:HasPredictions(wager,name,same)
+    if wager.raidNight then return GambleRaidNight:HasPredictions(wager,name,same) end
     if wager.testMode and wager.mode~="BOSS_DAMAGE_SERIES" and wager.mode~="BOSS_SERIES" then
         for _,bet in pairs(wager.bets or {}) do if same(bet.bettor,name) and not bet.targetGUID then return false end end
     end
