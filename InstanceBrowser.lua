@@ -54,22 +54,18 @@ function B:Render(main,kind,selected,open,progress)
         f.content:EnableMouseWheel(true);f.content:SetScript('OnMouseWheel',Wheel)
         f.cards={};main.instanceBrowser=f
         local selection=CreateFrame('Frame',nil,main.frame);selection:SetAllPoints(main.frame)
-        selection.change=Button(selection,325,'Choose instance',function() main:ShowCreationInstances() end)
+        selection.change=Button(selection,285,'Choose instance',function() main:ShowCreationInstances() end)
         selection.change:SetPoint('TOPLEFT',18,-132)
-        selection.clear=Button(selection,142,'Clear boss progress',function() main:ClearCreationInstanceProgress() end)
+        selection.clear=Button(selection,180,'Reset Instance Progress',function() main:ClearCreationInstanceProgress() end)
         selection.clear:SetPoint('TOPRIGHT',-18,-132)
         main.instanceSelection=selection
     end
     if selected and not open then
         local f=main.instanceSelection
         f.change:ClearAllPoints()
-        if progress then
-            f.change:SetPoint('TOPLEFT',18,-132)
-        else
-            f.change:SetPoint('TOP',0,-132)
-        end
+        f.change:SetPoint('TOPLEFT',18,-132)
         f.change:SetText((kind=='RAID' and 'Raid: ' or 'Dungeon: ')..selected..'  >')
-        f.clear:SetShown(progress and true or false);f:Show()
+        f.clear:Show();f:Show()
         main.instanceBrowser:Hide()
         return false
     end

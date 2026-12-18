@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.02"
+local ADDON_VERSION = "0.23.04"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -176,6 +176,7 @@ local function SaveSession()
         defeatedBosses = state.defeatedBosses,
         defeatedInstance = state.defeatedInstance,
         bossResetTimes = state.bossResetTimes,
+        bossResetSavedIDs = state.bossResetSavedIDs,
     }
 end
 
@@ -203,6 +204,7 @@ local function RestoreSession()
     state.defeatedBosses = saved.defeatedBosses or {}
     state.defeatedInstance = saved.defeatedInstance
     state.bossResetTimes = saved.bossResetTimes or {}
+    state.bossResetSavedIDs = saved.bossResetSavedIDs or {}
     state.active = saved.activeID and FindWager(saved.activeID) or nil
     state.restoringSession = true
     for _, wager in ipairs(state.wagers) do
@@ -572,10 +574,10 @@ local function ReadSavedBossDefeats(dataName)
     local okCount, count = pcall(GetNumSavedInstances)
     if not okCount or type(count) ~= "number" then return end
     for instanceIndex = 1, count do
-        local okInfo, savedName, _, _, _, locked, _, _, _, _, _, numEncounters = pcall(GetSavedInstanceInfo, instanceIndex)
+        local okInfo, savedName, savedID, _, _, locked, _, _, _, _, _, numEncounters = pcall(GetSavedInstanceInfo, instanceIndex)
         local sameInstance=savedName and (ResolveInstanceDataName(savedName)==dataName or (GambleData.InstanceFamily and GambleData.InstanceFamily(savedName)==GambleData.InstanceFamily(dataName)))
         if okInfo and sameInstance and (locked or (tonumber(numEncounters) or 0) > 0)
-            and (locked or not (state.bossResetTimes or {})[dataName]) then
+            and (not (state.bossResetTimes or {})[dataName] or (locked and not ((state.bossResetSavedIDs or {})[dataName] or {})[tostring(savedID)])) then
             for encounterIndex = 1, tonumber(numEncounters) or 0 do
                 local okEncounter, bossName, _, killed = pcall(GetSavedInstanceEncounterInfo, instanceIndex, encounterIndex)
                 if okEncounter and bossName and CanRead(killed) and killed then
@@ -2038,6 +2040,12 @@ function Gamble:CreateUI()
     local raidLabel=raidCheck.Text or raidCheck:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
     raidLabel:SetText("Raid Night");raidLabel:SetPoint("LEFT",raidCheck,"RIGHT",3,0)
     raidCheck:SetScript("OnClick",function(button) if not state.active then state.raidNightEnabled=button:GetChecked() and true or false;Gamble:Refresh() end end)
+    raidCheck:SetScript("OnEnter",function(button)
+        GameTooltip:SetOwner(button,"ANCHOR_RIGHT");GameTooltip:SetText("Raid Night",1,.82,.12)
+        GameTooltip:AddLine(state.active and "This bet's mode is fixed. Choose New Bet to enable Raid Night before creating the bet." or "Enable before creating the bet. Available for Boss Damage Top 3, Who Dies First and Item Drop. Stake is charged per selected boss.",1,1,1,true)
+        GameTooltip:Show()
+    end)
+    raidCheck:SetScript("OnLeave",function() GameTooltip:Hide() end)
     raidCheck:Hide();self.raidNightCheck=raidCheck
 
     local dropdown = CreateFrame("Frame", "GambleBetTypeDropdown", f, "UIDropDownMenuTemplate")
@@ -2318,7 +2326,7 @@ function Gamble:CreateUI()
     end, Print)
 
     local settings = CreateFrame("Frame", "GambleSettingsFrame", UIParent, "BasicFrameTemplateWithInset")
-    settings:SetSize(430,215); settings:SetPoint("CENTER"); settings:SetFrameStrata("DIALOG")
+    settings:SetSize(430,250); settings:SetPoint("CENTER"); settings:SetFrameStrata("DIALOG")
     settings:SetClampedToScreen(true); settings:SetMovable(true); settings:EnableMouse(true); settings:RegisterForDrag("LeftButton")
     settings:SetScript("OnDragStart", settings.StartMoving); settings:SetScript("OnDragStop", settings.StopMovingOrSizing)
     settings.TitleText:SetText("Gamble - Settings")
@@ -2337,6 +2345,15 @@ function Gamble:CreateUI()
     local testButton=MakeButton(settings,200,26,"Open Local Participant Test")
     testButton:SetPoint("BOTTOM",0,18)
     testButton:SetScript("OnClick",function() if GambleLocalTest then GambleLocalTest:Open(Gamble) end end)
+    local resetProgress=MakeButton(settings,240,26,"Reset Instance Progress")
+    resetProgress:SetPoint("BOTTOM",0,53)
+    resetProgress:SetScript("OnClick",function() Gamble:ClearCreationInstanceProgress() end)
+    resetProgress:SetScript("OnEnter",function(button)
+        GameTooltip:SetOwner(button,"ANCHOR_RIGHT");GameTooltip:SetText("Reset Instance Progress",1,.82,.12)
+        GameTooltip:AddLine("Reset saved boss kills for the selected/current instance in Gamble. New bets show all bosses again. Existing bets, payments and WoW raid lockouts stay unchanged.",1,1,1,true);GameTooltip:Show()
+    end)
+    resetProgress:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    self.resetInstanceProgressButton=resetProgress
     autoPopup:SetScript("OnClick", function(button)
         GambleDB.settings = GambleDB.settings or {}
         GambleDB.settings.autoWagerPopup = button:GetChecked() and true or false
@@ -3325,6 +3342,15 @@ function Gamble:ResetInstanceProgress(name,stamp,fromPeer)
     stamp=tonumber(stamp) or (GetServerTime and GetServerTime() or time())
     if stamp<=(state.bossResetTimes[dataName] or 0) then return false end
     state.bossResetTimes[dataName]=stamp
+    state.bossResetSavedIDs=state.bossResetSavedIDs or {}
+    local ignored=state.bossResetSavedIDs[dataName] or {};state.bossResetSavedIDs[dataName]=ignored
+    if GetNumSavedInstances and GetSavedInstanceInfo then
+        local ok,count=pcall(GetNumSavedInstances)
+        if ok and type(count)=="number" then for i=1,count do
+            local readable,savedName,savedID=pcall(GetSavedInstanceInfo,i)
+            if readable and savedName and (ResolveInstanceDataName(savedName)==dataName or (GambleData.InstanceFamily and GambleData.InstanceFamily(savedName)==GambleData.InstanceFamily(dataName))) then ignored[tostring(savedID)]=true end
+        end end
+    end
     local prefix=NormalizeInstanceName(dataName)..":"
     for key in pairs(state.defeatedBosses) do
         if key:sub(1,#prefix)==prefix then state.defeatedBosses[key]=nil end
@@ -3402,7 +3428,9 @@ function Gamble:SelectCreationInstance(name)
     LoadCurrentInstanceBosses();self:Refresh()
 end
 function Gamble:ClearCreationInstanceProgress()
-    if not state.active and state.preselectedInstance then self:ResetInstanceProgress(state.preselectedInstance) end
+    local name=state.active and state.active.instanceName or state.preselectedInstance or BettingCreationInstanceName()
+    if not name or not BOSS_FALLBACKS[ResolveInstanceDataName(name)] then Print("Select a dungeon or raid before resetting its progress.");return false end
+    return self:ResetInstanceProgress(name)
 end
 
 function Gamble:BuildInstanceDropdown(level, menuList)
@@ -4010,16 +4038,19 @@ function Gamble:RefreshLMSBossHeader(a)
     self.status:SetText(boss.name.."\nStake: "..Money(a.minimum))
 end
 
+function Gamble:RefreshRaidNightOption()
+    if not self.raidNightCheck then return end
+    local current=state.active
+    local supported=GambleRaidNight and GambleRaidNight:Supported(current and current.mode or state.selectedType)
+    local creating=not current and self.uiTab=="NEW"
+    self.raidNightCheck:SetShown(self.frame and self.frame:IsShown() and (creating or (self.uiTab=="DETAIL" and current and (current.raidNight or supported))) or false)
+    self.raidNightCheck:SetChecked(current and current.raidNight or (creating and state.raidNightEnabled) or false)
+    self.raidNightCheck:SetEnabled(creating and supported and true or false)
+    self.raidNightCheck:SetFrameLevel(self.frame:GetFrameLevel()+20)
+end
 function Gamble:Refresh()
     -- Multi-wager events update data first; rebuild the shared UI once afterwards.
     if state.dispatchingWagers then return end
-    if self.raidNightCheck then
-        local current=state.active
-        local available=(not current and self.uiTab=="NEW" and GambleRaidNight and GambleRaidNight:Supported(state.selectedType)) or (current and current.raidNight)
-        self.raidNightCheck:SetShown(available and self.frame and self.frame:IsShown() or false)
-        self.raidNightCheck:SetChecked(current and current.raidNight or (not current and state.raidNightEnabled) or false)
-        self.raidNightCheck:SetEnabled(not current)
-    end
     if self.rematchButton then self.rematchButton:Hide() end
     if self.rankSyncButton then self.rankSyncButton:Hide() end
     if self.activeBossCount then self.activeBossCount:Hide() end
@@ -4060,6 +4091,7 @@ function Gamble:Refresh()
     if self.uiTab == "NEW" then state.active = nil
     elseif self.uiTab == "RPS_DETAIL" then state.active=nil
     elseif self.uiTab == "DETAIL" and self.detailWagerID then state.active = FindWager(self.detailWagerID) end
+    self:RefreshRaidNightOption()
     local runningListVisible = self:RefreshBettingNavigation()
     if GambleDamageRace then GambleDamageRace:Render(self, state.active, state.active and state.active.mode or state.selectedType, state.active and SamePlayer(state.active.host, PlayerName())) end
     local showInstance=self.uiTab=="NEW" and not state.active and (IsBossSeries(state.selectedType) or state.selectedType=="NEXT_BOSS" or state.selectedType=="LAST_MAN_STANDING" or state.selectedType=="ITEM_DROP" or IsEncounterBetMode(state.selectedType)) or false
