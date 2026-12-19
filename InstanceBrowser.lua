@@ -63,9 +63,9 @@ function B:Render(main,kind,selected,open,progress)
     if selected and not open then
         local f=main.instanceSelection
         f.change:ClearAllPoints()
-        f.change:SetPoint('TOPLEFT',18,-132)
+        f.change:SetPoint(progress and 'TOPLEFT' or 'TOP',progress and 18 or 0,-132)
         f.change:SetText((kind=='RAID' and 'Raid: ' or 'Dungeon: ')..selected..'  >')
-        f.clear:Show();f:Show()
+        f.clear:SetShown(progress and true or false);f:Show()
         main.instanceBrowser:Hide()
         return false
     end

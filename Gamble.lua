@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.06"
+local ADDON_VERSION = "0.23.07"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2147,6 +2147,8 @@ function Gamble:CreateUI()
     local action = MakeButton(f, 170, 28, "Open Bet")
     action:SetPoint("TOPRIGHT", -28, -378); self.actionButton = action
     action:SetScript("OnClick", function() Gamble:PrimaryAction() end)
+    action:HookScript("OnShow",function() Gamble:RefreshRaidNightOption() end)
+    action:HookScript("OnHide",function() Gamble:RefreshRaidNightOption() end)
 
     local line = f:CreateTexture(nil, "ARTWORK"); line:SetColorTexture(.3, .3, .3, .7); line:SetHeight(1); line:SetPoint("TOPLEFT", 18, -422); line:SetPoint("TOPRIGHT", -18, -422); self.resultsLine = line
     local betsTitle = f:CreateFontString(nil, "OVERLAY", "GameFontNormal"); betsTitle:SetPoint("TOPLEFT", 18, -436); betsTitle:SetText("Stakes / Results"); self.betsTitle = betsTitle
@@ -2362,6 +2364,7 @@ function Gamble:CreateUI()
         GambleDB.settings.autoWagerPopup = button:GetChecked() and true or false
     end)
     settings:SetScript("OnShow", function()
+        Gamble:RefreshInstanceResetButton()
         settings:ClearAllPoints();settings:SetPoint("BOTTOMLEFT",f,"TOPLEFT",0,6)
         GambleDB.settings = GambleDB.settings or {}
         autoPopup:SetChecked(GambleDB.settings.autoWagerPopup ~= false)
@@ -3435,6 +3438,11 @@ function Gamble:ClearCreationInstanceProgress()
     if not name or not BOSS_FALLBACKS[ResolveInstanceDataName(name)] then Print("Select a dungeon or raid before resetting its progress.");return false end
     return self:ResetInstanceProgress(name)
 end
+function Gamble:RefreshInstanceResetButton()
+    if not self.resetInstanceProgressButton then return end
+    local name=state.active and state.active.instanceName or state.preselectedInstance or BettingCreationInstanceName()
+    self.resetInstanceProgressButton:SetShown(name and self:HasInstanceProgress(name) or false)
+end
 
 function Gamble:BuildInstanceDropdown(level, menuList)
     level = level or 1
@@ -3911,6 +3919,7 @@ function Gamble:SetFormAreaVisible(visible)
         if self.seriesPopup then self.seriesPopup:Hide() end
         if self.detailsPopup then self.detailsPopup:Hide() end
     end
+    self:RefreshRaidNightOption()
 end
 
 function Gamble:RefreshSideSelection()
@@ -4118,7 +4127,8 @@ function Gamble:RefreshRaidNightOption()
     local current=state.active
     local supported=GambleRaidNight and (current and current.raidNight or GambleRaidNight:Supported(current and (current.creationMode or current.mode) or state.selectedType))
     local creating=not current and self.uiTab=="NEW"
-    self.raidNightCheck:SetShown(self.frame and self.frame:IsShown() and (creating or (self.uiTab=="DETAIL" and current and (current.raidNight or supported))) or false)
+    local formReady=self.actionButton and self.actionButton:IsShown() and supported and not (creating and state.instanceBrowserOpen)
+    self.raidNightCheck:SetShown(self.frame and self.frame:IsShown() and formReady and (creating or (self.uiTab=="DETAIL" and current and not current.result)) or false)
     self.raidNightCheck:SetChecked(current and current.raidNight or (creating and state.raidNightEnabled) or false)
     self.raidNightCheck:SetEnabled(supported and (creating or (current and current.setupPending and SamePlayer(current.host,PlayerName()))) and true or false)
     self.raidNightCheck:ClearAllPoints();self.raidNightCheck:SetPoint("RIGHT",self.actionButton,"LEFT",-88,0)
@@ -4132,6 +4142,7 @@ function Gamble:Refresh()
     -- Multi-wager events update data first; rebuild the shared UI once afterwards.
     if state.dispatchingWagers then return end
     self:PruneTestPayments()
+    self:RefreshInstanceResetButton()
     if self.rematchButton then self.rematchButton:Hide() end
     if self.rankSyncButton then self.rankSyncButton:Hide() end
     if self.activeBossCount then self.activeBossCount:Hide() end
@@ -4264,6 +4275,7 @@ function Gamble:Refresh()
     self.silverBox:SetShown(configured and true or false)
     self.copperBox:SetShown(configured and true or false)
     self.actionButton:SetShown(configured and true or false)
+    self:RefreshRaidNightOption()
     if self.stakeBackground then self.stakeBackground:SetShown(configured and true or false) end
     local canFinishSeries = a and IsBossSeries(a.mode) and not a.rankSingleBoss and (a.locked or (a.raidNight and not a.setupPending and a.awaitingStart==false)) and not a.result and SamePlayer(a.host, PlayerName())
     self.cancelButton:SetShown(a and SamePlayer(a.host, PlayerName()) and (a.result or not a.locked or canFinishSeries))
