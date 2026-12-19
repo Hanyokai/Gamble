@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.27"
+local ADDON_VERSION = "0.23.28"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1665,12 +1665,14 @@ function Gamble:BroadcastBossRankTarget(a,index)
 end
 function Gamble:IsBossConfigurationLocked(a)
     if state.bossEncounterActive then return true end
-    if a and (a.currentSeriesBoss or a.rankPendingEncounter or a.raidPendingLootIndex or (GambleDamageBets and GambleDamageBets.jobs and GambleDamageBets.jobs[a.id])) then return true end
+    -- Pending damage/loot evaluation locks that boss's prediction, not the
+    -- entire configuration for future bosses during the next trash pull.
     if UnitExists and UnitAffectingCombat then for i=1,5 do
         local unit="boss"..i
         if UnitExists(unit) then
             local ok,fighting=pcall(UnitAffectingCombat,unit)
-            if ok and CanRead(fighting) and fighting then return true end
+            local deadOK,dead=pcall(function() return UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit) end)
+            if ok and CanRead(fighting) and fighting and not (deadOK and CanRead(dead) and dead) then return true end
         end
     end end
     return false
@@ -6324,9 +6326,13 @@ end
 function Gamble:OnEvent(event, ...)
     if not state.dispatchingWagers then
         if event=="ENCOUNTER_START" then
-            state.bossEncounterActive=true
+            state.bossEncounterActive=true;state.bossEncounterID=select(1,...)
             for _,wager in ipairs(state.wagers) do self:DiscardBossPreview(wager) end
-        elseif event=="ENCOUNTER_END" or event=="PLAYER_ENTERING_WORLD" then state.bossEncounterActive=nil end
+        elseif event=="ENCOUNTER_END" or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED" then state.bossEncounterActive=nil;state.bossEncounterID=nil
+        elseif event=="BOSS_KILL" then
+            local id=select(1,...)
+            if CanRead(id) and CanRead(state.bossEncounterID) and id==state.bossEncounterID then state.bossEncounterActive=nil;state.bossEncounterID=nil end
+        end
     end
     if event=="PLAYER_REGEN_ENABLED" and not state.dispatchingWagers then
         if self.pendingWindowClose then self:CloseAuxiliaryWindows() end
