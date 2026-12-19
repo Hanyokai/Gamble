@@ -114,7 +114,7 @@ function Ready:Render(main,wager,visible,same,me,send)
     self.content:SetHeight(math.max(1,#names*38))
     self.scroll:ClearAllPoints()
     if wager.result then
-        local height=math.min(288,math.max(38,#names*38))
+        local height=math.min(5*38,math.max(38,#names*38))
         local frameWidth=main.frame.GetWidth and main.frame:GetWidth() or 520
         main.frame:SetHeight(600)
         self.scroll:SetPoint("TOPLEFT",main.frame,"TOPLEFT",28,-math.max(180,(600-height)/2-10));self.scroll:SetSize(frameWidth-56,height)
@@ -122,7 +122,7 @@ function Ready:Render(main,wager,visible,same,me,send)
     else
         self.scroll:SetPoint("TOPLEFT",28,-484);self.scroll:SetPoint("BOTTOMRIGHT",-28,44)
         self.content:SetWidth((main.frame.GetWidth and main.frame:GetWidth() or 520)-56)
-        main.frame:SetHeight(600+math.max(0,#names*38-72))
+        main.frame:SetHeight(600+math.max(0,math.min(#names,5)*38-72))
     end
     local involved=false; for _,name in ipairs(names) do if same(name,me) then involved=true end end
     if involved and not same(wager.host,me) and not wager.locked and wager.awaitingStart ~= false and not wager.result then

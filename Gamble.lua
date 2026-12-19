@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.19"
+local ADDON_VERSION = "0.23.20"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -3934,6 +3934,8 @@ function Gamble:RefreshLMSBossPicker()
             else GambleBossPortraits:Set(row.face,{name=boss.name,npcID=boss.npcID,instanceName=instance}) end
             GambleBossPortraits:DecorateRare(row,row.face,GambleData.IsRareBoss(boss));row.rareDragon:SetSize(40,40)
         end
+        row.face:SetDesaturated(not chosen)
+        row.name:SetTextColor(chosen and 1 or .55,chosen and .82 or .55,chosen and 0 or .55)
         row:Show()
     end
     self.seriesPopupContent:SetHeight(max(1,#bosses*44));self.seriesPopup:Show()
@@ -4032,6 +4034,9 @@ function Gamble:RefreshSeriesPopup()
         local rare = GambleData.IsRareBoss(boss)
         row.rareIcon:SetShown(rare)
         if GambleBossPortraits then GambleBossPortraits:Set(row.face,{name=boss.name,npcID=boss.npcID,instanceName=state.active and state.active.instanceName or state.preselectedInstance}) end
+        local included=bossIndex~=nil or staged or false
+        row.face:SetDesaturated(not included)
+        row.boss:SetTextColor(included and 1 or .55,included and .82 or .55,included and 0 or .55)
         row.boss:ClearAllPoints(); row.boss:SetPoint("TOPLEFT", 36, -5); row.boss:SetPoint("TOPRIGHT", hostSelect and -26 or -8, -5)
         row.pick:ClearAllPoints(); row.pick:SetPoint("TOPLEFT", 36, -21); row.pick:SetPoint("TOPRIGHT", hostSelect and -26 or -8, -21)
         local unavailableLabel=state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and " |cffff5555[DAMAGE UNAVAILABLE]|r" or " |cffaaaaaa[SKIPPED]|r"
