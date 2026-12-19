@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.20"
+local ADDON_VERSION = "0.23.21"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -3462,7 +3462,7 @@ function Gamble:RefreshRoster()
             local rankPlace=GambleDamageBets:SelectedPlace(self,state,member.guid)
             b.gambleRankPlace=rankPlace
             if state.active and GambleDamageBets:IsMode(state.active.mode) then selected=rankPlace~=nil end
-            local rankColor=rankPlace==2 and "|cffffd919" or rankPlace==3 and "|cffff3333" or "|cff33ff33"
+            local rankColor=rankPlace and GambleUIStyle:RankColor(rankPlace) or "|cff33ff33"
             b.selection:SetText(rankPlace and (rankColor.."Rank "..rankPlace.."|r") or "|cff33ff33SELECTED|r")
             local r, g, bl = ClassColor(member.class); b.text:SetText(DisplayName(member.name)); b.text:SetTextColor(r, g, bl)
             b.text:ClearAllPoints(); b.text:SetPoint("LEFT", 15, 0); b.text:SetPoint("RIGHT", b, "CENTER", -35, 0)

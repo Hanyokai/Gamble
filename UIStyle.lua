@@ -2,6 +2,12 @@
 GambleUIStyle = {}
 local Style = GambleUIStyle
 local NativeCreateFrame = CreateFrame
+-- Shared colors keep rank labels and row outlines in agreement.
+local rankColors={"33ff33","ffd919","ff3333","33bfff","bb77ff","ff9900","ff66b3","22dddd","ffffff","a6cc66","7777ff","d9aa77","cc44dd","66aabb","ffbbcc"}
+function Style:RankColor(rank)
+    local hex=rankColors[rank] or "aaaaaa"
+    return "|cff"..hex,tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255
+end
 Style.FreeModeText="|TInterface\\Icons\\INV_ValentinesCandy:14:14:0:0|t Pussy Mode"
 function Style:PlayerGrid(count,width)
     local columns=count>=20 and 5 or (count>5 and 2 or 1)
@@ -60,9 +66,9 @@ local function Outline(owner)
         if state==lastState then return end
         lastState=state
         if betActive then border:SetBackdropBorderColor(.2,1,.2,1)
-        elseif rank==1 then border:SetBackdropBorderColor(.2,1,.2,1)
-        elseif rank==2 then border:SetBackdropBorderColor(1,.85,.1,1)
-        elseif rank==3 then border:SetBackdropBorderColor(1,.2,.2,1)
+        elseif rank then
+            local _,r,g,b=Style:RankColor(rank)
+            border:SetBackdropBorderColor(r,g,b,1)
         elseif selected then border:SetBackdropBorderColor(.2,1,.2,1)
         elseif active or hover then border:SetBackdropBorderColor(1,.68,.05,1)
         else border:SetBackdropBorderColor(.38,.38,.38,1) end
