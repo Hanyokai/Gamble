@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.10"
+local ADDON_VERSION = "0.23.11"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -209,6 +209,7 @@ local function RestoreSession()
     state.active = saved.activeID and FindWager(saved.activeID) or nil
     state.restoringSession = true
     for _, wager in ipairs(state.wagers) do
+        if wager.pendingBossChoice or wager.pendingRaidBosses or wager.pendingSeriesBosses then wager.pendingBossChoice=nil;wager.pendingRaidBosses=nil;wager.pendingSeriesBosses=nil;wager.rankManualSyncNeeded=nil end
         if wager.testMode and GambleLocalTest then GambleLocalTest:Register(wager.id);GambleLocalTest:GuardBank() end
         wager.paymentStatus = wager.paymentStatus or {}
         if wager.host then wager.paymentStatus[wager.host] = "PAID" end
@@ -305,7 +306,7 @@ local function Send(...)
     local fields = { ... }
     local urgent=fields[1]=="OPEN" or fields[1]=="CONFIG" or fields[1]=="LOBBY_REQUEST" or fields[1]=="VERSION" or fields[1]=="VERSION_REPLY" or fields[1]=="PAYMENT_STATUS" or fields[1]=="JOIN" or fields[1]=="SERIES_JOIN_BEGIN"
     urgent=urgent or fields[1]=="RANK_PICK_REQUEST" or fields[1]=="RANK_PICK_CONFIRMED" or fields[1]=="RANK_PICK_REJECTED" or fields[1]=="RANK_LIST_BEGIN" or fields[1]=="RANK_LIST_ROW" or fields[1]=="RANK_LIST_END" or fields[1]=="BET_READY" or fields[1]=="BET_READY_STATE"
-    urgent=urgent or fields[1]=="RANK_LIST_ACK" or fields[1]=="FORCE_DELETE"
+    urgent=urgent or fields[1]=="RANK_RECONFIGURE" or fields[1]=="RANK_LIST_ACK" or fields[1]=="FORCE_DELETE"
     urgent=urgent or fields[1]=="RANK_SYNC_STATUS"
     urgent=urgent or fields[1]=="REMATCH_PLAYER" or fields[1]=="REMATCH_PICK"
     urgent=urgent or fields[1]=="BOSS_SYNC" or fields[1]=="BOSS_SYNC_ACK" or fields[1]=="BOSS_SYNC_STATUS"
@@ -1673,7 +1674,47 @@ function Gamble:SendRankBossList(a)
     Send("RANK_LIST_END",a.id,a.rankListRevision,signature)
     self:BroadcastBossSyncStatus(a)
 end
-function Gamble:SelectDamageBoss(a,boss)
+function Gamble:StageBossPreview(a,boss)
+    a.pendingBossChoice=boss.name~=a.bossName and boss or nil
+    a.rankManualSyncNeeded=a.pendingBossChoice~=nil
+    self:Refresh()
+end
+function Gamble:DiscardBossPreview(a)
+    if not a then return end
+    if a.pendingBossChoice or a.pendingRaidBosses or a.pendingSeriesBosses then a.pendingBossChoice=nil;a.pendingRaidBosses=nil;a.pendingSeriesBosses=nil;a.rankManualSyncNeeded=nil end
+end
+function Gamble:CommitBossPreview(a)
+    if not a or not SamePlayer(a.host,PlayerName()) or a.result or a.currentSeriesBoss or a.rankPendingEncounter or a.raidPendingLootIndex or (GambleDamageBets and GambleDamageBets.jobs and GambleDamageBets.jobs[a.id]) then return false end
+    if a.locked and not a.raidNight then return false end
+    if a.pendingSeriesBosses then
+        local pending=a.pendingSeriesBosses;a.pendingSeriesBosses=nil
+        local bosses={};for _,boss in ipairs(a.bosses) do bosses[#bosses+1]=boss end
+        for _,boss in ipairs(a.rankBossPool or {}) do if pending[boss.name] then bosses[#bosses+1]=boss end end
+        state.seriesPicks=GambleDamageBets:ReplaceBossList(a,bosses,state.seriesPicks)
+        for _,bet in pairs(a.bets) do bet.picks=GambleDamageBets:PreparePicks(a,bet.picks) end
+        state.seriesPicks=GambleDamageBets:PreparePicks(a,state.seriesPicks)
+        a.awaitingStart=true;a.readyStatus={};a.rankManualSyncNeeded=nil
+        Send("RANK_RECONFIGURE",a.id,(a.rankListRevision or 0)+1)
+        self:SendRankBossList(a);AnnounceWager(a);SaveSession();self:Refresh();return true
+    end
+    if a.pendingRaidBosses then
+        local pending=a.pendingRaidBosses;a.pendingRaidBosses=nil
+        for _,boss in ipairs(a.rankBossPool or {}) do if pending[boss.name] then self:ToggleSeriesBoss(boss.name,true,true) end end
+        a.rankManualSyncNeeded=nil;SaveSession();self:Refresh();return true
+    end
+    local boss=a.pendingBossChoice
+    if not boss then return false end
+    a.pendingBossChoice=nil
+    if a.mode=="BOSS_DAMAGE_SERIES" then self:ResetDamageRoundChoices(a);self:SelectDamageBoss(a,boss,true)
+    else
+        a.bossName=boss.name;a.bossEncounterID=boss.encounterID;a.context="Selected boss: "..boss.name
+        self:SendBossChoiceSync(a);Send("BOSS_CHOICE",a.id,a.bossName,a.bossEncounterID or "",a.context)
+        SaveSession();self:Refresh()
+    end
+    a.rankManualSyncNeeded=nil
+    return true
+end
+function Gamble:SelectDamageBoss(a,boss,commit)
     if not a or a.mode~="BOSS_DAMAGE_SERIES" or not SamePlayer(a.host,PlayerName()) or a.locked or a.result then return end
     if not a.rankSingleBoss then
         for i,entry in ipairs(a.bosses or {}) do if entry.name==boss.name then
@@ -1683,6 +1724,7 @@ function Gamble:SelectDamageBoss(a,boss)
         end end
         return
     end
+    if a.awaitingStart==false and not commit then self:StageBossPreview(a,boss);return end
     if #a.bosses==1 and a.bosses[1].name==boss.name then return end
     a.rankSingleBoss=true
     if not a.rankBossPool then a.rankBossPool=a.bosses end
@@ -1940,7 +1982,7 @@ function Gamble:CreateUI()
     dragHandle:SetScript("OnDragStop",function() f:StopMovingOrSizing() end)
     self.dragHandle=dragHandle
     if GambleUIStyle then GambleUIStyle:Window(f) end
-    f:HookScript("OnHide", function() Gamble:CloseAuxiliaryWindows() end)
+    f:HookScript("OnHide", function() Gamble:DiscardBossPreview(state.active);Gamble:CloseAuxiliaryWindows() end)
 
     local settingsButton = CreateFrame("Button", nil, f, "LargeSideTabButtonTemplate")
     settingsButton:SetSize(44,52)
@@ -2112,6 +2154,7 @@ function Gamble:CreateUI()
     syncBosses:SetText("Sync Bosses")
     syncBosses:SetScript("OnClick",function()
         local wager=state.active
+        if wager and Gamble:CommitBossPreview(wager) then return end
         if wager and wager.rankManualSyncNeeded and (wager.mode=="BOSS_DAMAGE_SERIES" or wager.raidNight or PrePullChoiceEditable(wager)) and SamePlayer(wager.host,PlayerName()) and (wager.awaitingStart~=false or PrePullChoiceEditable(wager)) and not wager.locked and not wager.result then
             wager.rankManualSyncNeeded=nil
             wager.rankListAcks={}
@@ -2185,6 +2228,7 @@ function Gamble:CreateUI()
     syncStatus:Hide();self.bossSyncStatus=syncStatus
     local seriesPopupContent = CreateFrame("Frame", nil, seriesPopupScroll); seriesPopupContent:SetSize(310, 1); seriesPopupScroll:SetScrollChild(seriesPopupContent)
     if GambleUIStyle then GambleUIStyle:ScrollList(seriesPopupScroll,seriesPopupContent) end
+    seriesPopup:HookScript("OnHide",function() Gamble:DiscardBossPreview(state.active) end)
     seriesPopup:Hide()
     seriesReview:SetScript("OnClick", function()
         if seriesPopup:IsShown() then seriesPopup:Hide() else seriesPopup:Show(); seriesPopup:Raise(); Gamble:RefreshSeriesPopup() end
@@ -2782,6 +2826,23 @@ local function WinnerWager()
     end
 end
 
+function Gamble:NotifyBossChoicesChanged(a,key)
+    if not a or a.testMode or a.result or SamePlayer(a.host,PlayerName()) or not OwnBet(a) then return end
+    a.bossChoiceNotices=a.bossChoiceNotices or {}
+    if a.bossChoiceNotices[key] then return end
+    a.bossChoiceNotices[key]=true;self.bossChoiceNotice=a
+    self:RefreshBossChoiceNotice()
+end
+function Gamble:RefreshBossChoiceNotice()
+    local a=self.bossChoiceNotice
+    if not a or (InCombatLockdown and InCombatLockdown()) then return end
+    self.bossChoiceNotice=nil
+    if a.result then return end
+    local instruction=(a.mode=="BOSS_DAMAGE_SERIES" or a.raidGame=="DAMAGE") and "Choose the player rankings for the updated boss selection, then get ready again." or (a.mode=="ITEM_DROP" or a.raidGame=="LOOT") and "Choose your item prediction for the updated boss selection, then get ready again." or "Choose your player prediction for the updated boss selection, then get ready again."
+    StaticPopupDialogs.GAMBLE_BOSS_CHOICES_CHANGED={text="%s updated the bosses.\n%s",button1="Choose Prediction",button2="Later",timeout=0,whileDead=true,hideOnEscape=true,preferredIndex=3,
+        OnAccept=function(_,data) if data and not data.result then Gamble:ShowWagerDetails(data) end end}
+    StaticPopup_Show("GAMBLE_BOSS_CHOICES_CHANGED",DisplayName(a.host),instruction,a)
+end
 function Gamble:RefreshWinnerPopup()
     if not self.winnerFrame then return end
     if state.tradeContext and state.tradeContext.direction ~= "payout" then self.winnerFrame:Hide(); return end
@@ -3559,9 +3620,22 @@ function Gamble:RequestRaidTopUp(a)
     if self.escrowFrame then self.escrowFrame.dismissedRequestKey=nil end
     self:RefreshEscrowPopup()
 end
-function Gamble:ToggleSeriesBoss(name,included)
+function Gamble:ToggleSeriesBoss(name,included,commit)
     local a=state.active
+    if a and a.mode=="BOSS_DAMAGE_SERIES" and not a.rankSingleBoss and not a.raidNight and a.awaitingStart==false and SamePlayer(a.host,PlayerName()) and not a.result then
+        for _,boss in ipairs(a.bosses) do if boss.name==name then self:Refresh();return end end
+        a.pendingSeriesBosses=a.pendingSeriesBosses or {};a.pendingSeriesBosses[name]=included or nil
+        if not next(a.pendingSeriesBosses) then a.pendingSeriesBosses=nil end
+        a.rankManualSyncNeeded=a.pendingSeriesBosses~=nil;self:Refresh();return
+    end
     if a and a.raidNight and not a.setupPending and SamePlayer(a.host,PlayerName()) and not a.result then
+        if not commit then
+            for _,boss in ipairs(a.bosses) do if boss.name==name then self:Refresh();return end end
+            a.pendingRaidBosses=a.pendingRaidBosses or {};a.pendingRaidBosses[name]=included or nil
+            if not next(a.pendingRaidBosses) then a.pendingRaidBosses=nil end
+            a.rankManualSyncNeeded=a.pendingRaidBosses~=nil
+            self:Refresh();return
+        end
         if not included then Print("Opened Raid Night bosses stay funded. Only additional bosses can be enabled.");self:Refresh();return end
         if a.currentSeriesBoss or a.rankPendingEncounter or a.raidPendingLootIndex or GambleDamageBets.jobs[a.id] or (GambleDamageRace and GambleDamageRace:InCombat()) then Print("Finish the current encounter and evaluation before adding a boss.");return end
         local boss;for _,entry in ipairs(a.rankBossPool or {}) do if entry.name==name then boss=entry end end
@@ -3638,7 +3712,7 @@ function Gamble:RefreshLMSBossPicker()
         local synced,total
         if SamePlayer(a.host,PlayerName()) then synced,total=self:BossSyncCounts(a)
         elseif a.rankSyncCounts then synced,total=a.rankSyncCounts.synced,a.rankSyncCounts.total end
-        self.bossSyncStatus:SetText(canNext and "Select the next boss to open the next round." or (synced and ("Clients synced: "..synced.."/"..total..(synced==total and " - All synced" or " - Waiting")) or "Clients synced: waiting for host"));self.bossSyncStatus:Show()
+        self.bossSyncStatus:SetText(a.pendingBossChoice and ("Preview: "..a.pendingBossChoice.name.." - click Sync Boss to apply.") or (canNext and "Select the next boss to open the next round." or (synced and ("Clients synced: "..synced.."/"..total..(synced==total and " - All synced" or " - Waiting")) or "Clients synced: waiting for host")));self.bossSyncStatus:Show()
     end
     if nextBoss and canEdit then
         local chosen=a and a.bossName or (state.selectedBoss and state.selectedBoss.name)
@@ -3668,7 +3742,7 @@ function Gamble:RefreshLMSBossPicker()
             end
         end
     end
-    local selected=a and a.bossName or (state.selectedBoss and state.selectedBoss.name)
+    local selected=a and (a.pendingBossChoice and a.pendingBossChoice.name or a.bossName) or (state.selectedBoss and state.selectedBoss.name)
     for _,row in ipairs(self.seriesPopupRows or {}) do row:Hide() end
     self.lmsBossRows=self.lmsBossRows or {}
     for _,row in ipairs(self.lmsBossRows) do row:Hide() end
@@ -3689,6 +3763,7 @@ function Gamble:RefreshLMSBossPicker()
                 end
                 if wager and wager.mode=="BOSS_DAMAGE_SERIES" then Gamble:SelectDamageBoss(wager,row.boss);return end
                 if wager and (not SamePlayer(wager.host,PlayerName()) or not PrePullChoiceEditable(wager)) then return end
+                if wager and wager.awaitingStart==false then Gamble:StageBossPreview(wager,row.boss);return end
                 state.selectedBoss=row.boss
                 if wager then
                     wager.bossName,wager.context,wager.bossEncounterID=BossContext()
@@ -3747,7 +3822,7 @@ function Gamble:RefreshSeriesPopup()
             self.bossSyncStatus:SetText(synced and ((synced==total and "|cff55ff55" or "|cffffcc55").."Clients synced: "..synced.."/"..total..(synced==total and " - All synced|r" or " - Waiting|r")) or "Clients synced: waiting for host")
         end
     end
-    local hostSelect=a and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and SamePlayer(a.host,PlayerName()) and not a.result and ((a.awaitingStart~=false and not a.locked) or (a.raidNight and not a.currentSeriesBoss and not a.rankPendingEncounter and not a.raidPendingLootIndex))
+    local hostSelect=a and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and SamePlayer(a.host,PlayerName()) and not a.result and ((a.awaitingStart~=false and not a.locked) or ((a.raidNight or a.mode=="BOSS_DAMAGE_SERIES") and not a.currentSeriesBoss and not a.rankPendingEncounter and not a.raidPendingLootIndex and (not a.locked or a.raidNight)))
     local activeIndices={}
     for i,boss in ipairs(bosses or {}) do activeIndices[boss.name]=i end
     if hostSelect then
@@ -3787,7 +3862,8 @@ function Gamble:RefreshSeriesPopup()
             self.seriesPopupRows[index] = row
         end
         local bossIndex=activeIndices[boss.name]
-        row.bossName=boss.name;row.include:SetShown(hostSelect and true or false);row.include:SetChecked(bossIndex~=nil)
+        local staged=a and ((a.pendingRaidBosses or {})[boss.name] or (a.pendingSeriesBosses or {})[boss.name])
+        row.bossName=boss.name;row.include:SetShown(hostSelect and true or false);row.include:SetChecked(bossIndex~=nil or staged or false)
         row.include:SetEnabled(not (a and a.raidNight and not a.setupPending and bossIndex) and true or false)
         local pick = bossIndex and state.seriesPicks[bossIndex]
         local down = bossIndex and state.active and state.active.seriesResults[bossIndex]
@@ -3825,6 +3901,7 @@ function Gamble:RefreshSeriesPopup()
         local highlight=row:GetHighlightTexture();if highlight then highlight:SetAlpha(bossIndex and .15 or 0) end
         row:SetAlpha(1)
         if hostSelect and not bossIndex then row.pick:SetText("|cff888888Excluded from this bet|r") end
+        if staged then row.pick:SetText("|cffffcc55Pending - click Sync Bosses to add|r") end
         row:Show()
     end
     self.seriesPopupContent:SetHeight(max(1, #(bosses or {}) * rowHeight))
@@ -3894,6 +3971,7 @@ function Gamble:OpenHome()
 end
 
 function Gamble:SelectBettingTab(tab)
+    self:DiscardBossPreview(state.active)
     if tab=="RUNNING" then self:RequestLobbySync() end
     if GambleRating and GambleRating.frame then GambleRating.frame:Hide() end
     self:CloseBankPanel()
@@ -4186,6 +4264,7 @@ function Gamble:Refresh()
     -- Multi-wager events update data first; rebuild the shared UI once afterwards.
     if state.dispatchingWagers then return end
     self:PruneTestPayments()
+    self:RefreshBossChoiceNotice()
     self:RefreshInstanceResetButton()
     if self.rematchButton then self.rematchButton:Hide() end
     if self.rankSyncButton then self.rankSyncButton:Hide() end
@@ -4302,7 +4381,7 @@ function Gamble:Refresh()
     if lmsPicker then self:RefreshLMSBossPicker() end
     self.previousBossButton:SetShown(seriesEditing); self.nextBossButton:SetShown(seriesEditing)
     if self.seriesNavigationBackground then self.seriesNavigationBackground:SetShown(seriesEditing) end
-    if self.rankSyncButton and not lmsPicker then self.rankSyncButton:SetShown(a and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and SamePlayer(a.host,PlayerName()) and not a.setupPending and a.awaitingStart~=false and not a.locked and not a.result or false) end
+    if self.rankSyncButton and not lmsPicker then self.rankSyncButton:SetShown(a and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and SamePlayer(a.host,PlayerName()) and not a.setupPending and not a.result and ((a.awaitingStart~=false and not a.locked) or a.pendingRaidBosses or a.pendingSeriesBosses) or false) end
     if seriesEditing then
         if state.seriesStep > 1 then self.previousBossButton:Enable() else self.previousBossButton:Disable() end
         if state.seriesStep < #seriesBosses then self.nextBossButton:Enable() else self.nextBossButton:Disable() end
@@ -5213,10 +5292,12 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             if command=="BOSS_SYNC" then
                 local revision=tonumber(p[3]);local signature=self:BossListSignature({{name=p[5],encounterID=tonumber(p[6])}})
                 if not revision or revision<(a.bossChoiceRevision or 0) or signature~=p[4] then return end
+                local changed=a.bossChoiceSignature and a.bossChoiceSignature~=signature
                 if a.bossChoiceSignature~=signature then a.readyStatus={};a.awaitingStart=true end
                 a.bossName=p[5];a.bossEncounterID=tonumber(p[6]);a.context=p[7] or ""
                 a.bossChoiceRevision=revision;a.bossChoiceSignature=signature
                 Send("BOSS_SYNC_ACK",a.id,revision,signature)
+                if changed then self:NotifyBossChoicesChanged(a,"BOSS:"..revision..":"..signature) end
                 self:ShowNextRoundInvite(a)
             elseif tonumber(p[3])==a.bossChoiceRevision and p[4]==a.bossChoiceSignature then
                 local synced,total=tonumber(p[5]),tonumber(p[6])
@@ -5448,7 +5529,9 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         local a=FindWager(p[2])
         if not a or (not GambleDamageBets:IsMode(a.mode) and not a.raidNight) or not SamePlayer(sender,a.host) or a.result then return end
         if SamePlayer(PlayerName(),a.host) then return end
-        if command=="RANK_SYNC_STATUS" then
+        if command=="RANK_RECONFIGURE" then
+            if tonumber(p[3]) and tonumber(p[3])>(a.rankListRevision or 0) and not a.currentSeriesBoss and not a.rankPendingEncounter then a.awaitingStart=true end
+        elseif command=="RANK_SYNC_STATUS" then
             if tonumber(p[3])==a.rankListRevision and p[4]==a.rankListSignature then
                 local synced,total=tonumber(p[5]),tonumber(p[6])
                 if synced and total and synced>=0 and total>=synced then a.rankSyncCounts={synced=synced,total=total} end
@@ -5490,18 +5573,21 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             for i=1,list.count do if not list.rows[i] then return end end
             if self:BossListSignature(list.rows)~=list.signature then a.rankIncomingBosses=nil;return end
             if (a.awaitingStart==false and not a.rankSingleBoss) or a.locked then a.rankIncomingBosses=nil;return end
+            local hadSignature=a.rankListSignature~=nil
             local changed=a.rankListSignature~=list.signature
             local remapped=GambleDamageBets:ReplaceBossList(a,list.rows,state.active==a and state.seriesPicks or nil)
             if a.raidGame=="LOOT" and changed then a.raidLootItems=nil;self:PrepareRaidLoot(a) end
             if state.active==a then state.seriesPicks=remapped;state.seriesStep=1;state.selectedGUID=nil;state.selectedName=nil end
             a.rankIncomingBosses=nil
             a.rankListRevision=list.revision;a.rankListSignature=list.signature
+            if hadSignature and changed and a.rankSingleBoss then self:ResetDamageRoundChoices(a) end
             if a.rankSingleBoss and #list.rows==1 then
                 a.bossName=list.rows[1].name;a.bossEncounterID=list.rows[1].encounterID;a.context="Selected boss: "..a.bossName
                 if changed then a.awaitingStart=true end
             end
             Send("RANK_LIST_ACK",a.id,list.revision,list.signature)
             if a.raidNight then self:RequestRaidTopUp(a) end
+            if hadSignature and changed then self:NotifyBossChoicesChanged(a,"RANK:"..list.revision..":"..list.signature) end
             if a.rankSingleBoss then self:ShowNextRoundInvite(a) end
         elseif command=="RANK_LOCK" and a.mode=="BOSS_DAMAGE_SERIES" then
             local index=tonumber(p[3]); if not index or not a.bosses[index] then return end
