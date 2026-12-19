@@ -104,7 +104,8 @@ function Ready:Render(main,wager,visible,same,me,send)
         row.payment:SetText(paid and "|cff55ff55PAID|r" or "|cffff5555NOT PAID|r")
         row.ready:SetText(self:IsReady(wager,name,same) and "|cff55ff55READY|r" or (not self:HasPredictions(wager,name,same) and "|cffffcc55PICKS MISSING|r" or "|cffffcc55NOT READY|r"))
         if wager.result and wager.result.rankedDamage then
-            local score=(wager.rankScores or {})[name] or 0
+            local score=0
+            for player,value in pairs(wager.rankScores or {}) do if same(player,name) then score=value;break end end
             local winner=not wager.result.void and score==(wager.rankBest or 0) and score>0
             if wager.raidNight then row.ready:SetText(((wager.rankPayouts or {})[name] and (wager.rankPayouts or {})[name]>0 and "|cff55ff55" or "|cffffffff")..score.." correct|r")
             else row.ready:SetText((winner and "|cff55ff55Winner · " or "|cffffffff")..score.." points|r") end

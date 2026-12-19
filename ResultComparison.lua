@@ -74,6 +74,7 @@ function C:Render(main,a,player,me,same)
             row:SetBackdrop({bgFile='Interface\\Buttons\\WHITE8X8',edgeFile='Interface\\Tooltips\\UI-Tooltip-Border',edgeSize=8,insets={left=2,right=2,top=2,bottom=2}})
             row:SetBackdropColor(.018,.055,.075,1);row:SetBackdropBorderColor(.12,.18,.22,1)
             row.title=row:CreateFontString(nil,'OVERLAY','GameFontNormalSmall');row.title:SetPoint('TOPLEFT',8,-8);row.title:SetPoint('TOPRIGHT',-8,-8);row.title:SetJustifyH('LEFT')
+            row.face=row:CreateTexture(nil,'ARTWORK');row.face:SetSize(28,28)
             row.left=row:CreateFontString(nil,'OVERLAY','GameFontHighlightSmall');row.left:SetPoint('TOPLEFT',8,-30);row.left:SetWidth(140);row.left:SetJustifyH('LEFT');row.left:SetWordWrap(true)
             row.right=row:CreateFontString(nil,'OVERLAY','GameFontHighlightSmall');row.right:SetPoint('TOPRIGHT',-8,-30);row.right:SetWidth(140);row.right:SetJustifyH('LEFT');row.right:SetWordWrap(true)
             row.actual=row:CreateFontString(nil,'OVERLAY','GameFontHighlightSmall');row.actual:SetJustifyH('LEFT');row.actual:SetWordWrap(true)
@@ -81,14 +82,22 @@ function C:Render(main,a,player,me,same)
             main.comparisonRows[index]=row
         end
         row.title:SetText((a.bosses and a.bosses[index] and a.bosses[index].name) or a.bossName or 'Result')
+        local boss=(a.bosses or {})[index] or {name=a.bossName}
+        if GambleBossPortraits then GambleBossPortraits:Set(row.face,{name=boss.name,npcID=boss.npcID,instanceName=a.instanceName}) end
+        local titleWidth=row.title.GetStringWidth and row.title:GetStringWidth() or 180
+        titleWidth=math.max(1,math.min(250,titleWidth))
+        row.title:ClearAllPoints();row.title:SetPoint('TOP',row,'TOP',16,-14);row.title:SetWidth(titleWidth);row.title:SetJustifyH('CENTER');row.title:SetWordWrap(false)
+        row.face:ClearAllPoints();row.face:SetPoint('RIGHT',row.title,'LEFT',-4,0)
+        row.left:ClearAllPoints();row.left:SetPoint('TOPLEFT',8,-42)
+        row.right:ClearAllPoints();row.right:SetPoint('TOPRIGHT',-8,-42)
         row.left:SetText(short(player)..'\n'..self:Prediction(a,selected,index))
         row.right:SetText('You\n'..self:Prediction(a,own,index))
         local height=math.max(row.left.GetStringHeight and row.left:GetStringHeight() or 56,row.right.GetStringHeight and row.right:GetStringHeight() or 56)
-        row.actual:ClearAllPoints();row.actual:SetPoint('TOPLEFT',8,-38-height);row.actual:SetPoint('TOPRIGHT',-8,-38-height)
+        row.actual:ClearAllPoints();row.actual:SetPoint('TOPLEFT',8,-50-height);row.actual:SetPoint('TOPRIGHT',-8,-50-height)
         row.actual:SetText('Actual: '..self:Actual(a,index))
         local actualHeight=row.actual.GetStringHeight and row.actual:GetStringHeight() or 36
-        row:SetSize(310,48+height+actualHeight);row:ClearAllPoints();row:SetPoint('TOPLEFT',0,-offset);row:Show()
-        offset=offset+52+height+actualHeight
+        row:SetSize(310,60+height+actualHeight);row:ClearAllPoints();row:SetPoint('TOPLEFT',0,-offset);row:Show()
+        offset=offset+64+height+actualHeight
     end
     main.seriesPopupContent:SetHeight(math.max(1,offset));main.seriesPopup:Show();main.seriesPopup:Raise()
 end

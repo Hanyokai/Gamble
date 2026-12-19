@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.22"
+local ADDON_VERSION = "0.23.23"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1499,9 +1499,22 @@ local function NewActive(id, host, minimum, targetGUID, targetName, hostStake, m
     if not IsBossSeries(mode) and targetGUID and targetGUID ~= "" then AddBet(host, targetGUID, targetName, hostStake) end
 end
 
+local function SendLobbyInventory()
+    local token=tostring(time()).."-"..tostring(math.random(1000,9999))
+    Send("LOBBY_SYNC_BEGIN",token)
+    for _,wager in ipairs(state.wagers) do
+        if not wager.testMode and SamePlayer(wager.host,PlayerName()) and not wager.result then Send("LOBBY_SYNC_ITEM",token,wager.id) end
+    end
+    Send("LOBBY_SYNC_END",token)
+end
 local function AnnounceWager(a)
     if a and a.testMode then return end
     if a and a.result and a.result.cancelled and SamePlayer(a.host, PlayerName()) then Send("CANCEL_FINAL", a.id); return end
+    if a and a.result and a.result.rankedDamage and SamePlayer(a.host,PlayerName()) then
+        for bettor,score in pairs(a.rankScores or {}) do Send("RANK_SCORE",a.id,bettor,score,(a.rankPayouts or {})[bettor] or 0,(a.raidRefunds or {})[bettor] or 0) end
+        Send("RANK_END",a.id,a.result.void and 1 or 0,a.rankBest or 0,a.result.name or "",a.bankCut or 0)
+        return
+    end
     if not a or a.result or not SamePlayer(a.host, PlayerName()) then return end
     local hostBet
     for _, bet in pairs(a.bets or {}) do if SamePlayer(bet.bettor, a.host) then hostBet = bet; break end end
@@ -5622,7 +5635,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             else
                 for _,wager in ipairs(state.wagers) do
                     if SamePlayer(wager.host,sender) then
-                        wager.hostMissing=not inventory.ids[wager.id]
+                        wager.hostMissing=not wager.result and not inventory.ids[wager.id] or nil
                         if wager.hostMissing and state.active==wager then
                             state.active=nil; self.detailWagerID=nil; self.uiTab="RUNNING"
                         end
@@ -5737,6 +5750,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         local key=CanonicalPlayerName(sender);local now=GetTime()
         if now-(state.lobbyReplies[key] or -10)<3 then return end
         state.lobbyReplies[key]=now
+        SendLobbyInventory()
         for _,wager in ipairs(state.wagers) do AnnounceWager(wager) end
         return
     end
@@ -5746,12 +5760,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
     end
     if command == "VERSION" or command == "VERSION_REPLY" then
         if not SamePlayer(sender,PlayerName()) then
-            local token=tostring(time()).."-"..tostring(math.random(1000,9999))
-            Send("LOBBY_SYNC_BEGIN",token)
-            for _,wager in ipairs(state.wagers) do
-                if not wager.testMode and SamePlayer(wager.host,PlayerName()) and not (wager.result and wager.result.cancelled) then Send("LOBBY_SYNC_ITEM",token,wager.id) end
-            end
-            Send("LOBBY_SYNC_END",token)
+            SendLobbyInventory()
         end
         if p[2] and p[2] ~= "" and sender and CanRead(sender) then state.knownVersions[CanonicalPlayerName(sender)] = p[2] end
         if command == "VERSION" and not SamePlayer(sender, PlayerName()) then
@@ -5787,7 +5796,8 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         return
     elseif command:sub(1,5) == "RANK_" then
         local a=FindWager(p[2])
-        if not a or (not GambleDamageBets:IsMode(a.mode) and not a.raidNight) or not SamePlayer(sender,a.host) or a.result then return end
+        if not a or (not GambleDamageBets:IsMode(a.mode) and not a.raidNight) or not SamePlayer(sender,a.host) then return end
+        if a.result and command~="RANK_SCORE" and command~="RANK_END" then return end
         if SamePlayer(PlayerName(),a.host) then return end
         if command=="RANK_RECONFIGURE" then
             if tonumber(p[3]) and tonumber(p[3])>(a.rankListRevision or 0) and not a.currentSeriesBoss and not a.rankPendingEncounter then a.awaitingStart=true;a.locked=false;a.rankAwaitingFinish=nil;a.rankEndBossKilled=nil end
@@ -5880,11 +5890,15 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             local score,payout=tonumber(p[4]),tonumber(p[5])
             if not score or not payout or score<0 or payout<0 then return end
             a.rankScores=a.rankScores or {}; a.rankPayouts=a.rankPayouts or {}
-            a.rankScores[p[3]]=score; if payout>0 then a.rankPayouts[p[3]]=payout end
-            if a.raidNight then a.raidRefunds=a.raidRefunds or {};a.raidRefunds[p[3]]=tonumber(p[6]) or 0 end
+            local _,bet=FindBetKey(a,p[3]);local player=bet and bet.bettor or (SamePlayer(p[3],a.host) and a.host or p[3])
+            for name in pairs(a.rankScores) do if name~=player and SamePlayer(name,player) then a.rankScores[name]=nil end end
+            a.rankScores[player]=score;a.rankPayouts[player]=payout
+            if a.raidNight then a.raidRefunds=a.raidRefunds or {};a.raidRefunds[player]=tonumber(p[6]) or 0 end
         elseif command=="RANK_END" then
+            a.hostMissing=nil
             a.rankBest=tonumber(p[4]) or 0
             if a.raidNight then a.bankCut=tonumber(p[6]) or 0 end
+            if a.result then a.seriesScores=a.rankScores;SaveSession();self:Refresh();return end
             self:FinishRankDamage(a,p[3]=="1",p[5]~="" and p[5] or nil,true)
             return
         end
