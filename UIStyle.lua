@@ -165,7 +165,26 @@ function Style:WatchInteractions(frame)
 end
 function Style.CreateFrame(kind,name,parent,template,...)
     local frame=NativeCreateFrame(kind,name,parent,template,...)
+    if kind=="Frame" and name and name:match("^Gamble") and parent==UIParent then
+        local function foreground()
+            frame:SetFrameStrata("FULLSCREEN_DIALOG");frame:SetFrameLevel(100)
+        end
+        foreground();frame:HookScript("OnShow",foreground)
+        UISpecialFrames=UISpecialFrames or {}
+        local registered=false;for _,existing in ipairs(UISpecialFrames) do if existing==name then registered=true;break end end
+        if not registered then UISpecialFrames[#UISpecialFrames+1]=name end
+    end
     if kind=="Button" and template and template:find("UIPanelButtonTemplate",1,true) then Style:Button(frame) end
     Style:WatchInteractions(frame)
     return frame
+end
+-- Keep this addon's confirmation dialogs above its foreground windows.
+if hooksecurefunc and StaticPopup_Show then
+    hooksecurefunc("StaticPopup_Show",function(which)
+        if type(which)~="string" or not which:match("^GAMBLE") then return end
+        for index=1,(STATICPOPUP_NUMDIALOGS or 4) do
+            local popup=_G["StaticPopup"..index]
+            if popup and popup.which==which then popup:SetFrameStrata("FULLSCREEN_DIALOG");popup:SetFrameLevel(1000) end
+        end
+    end)
 end

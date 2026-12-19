@@ -1128,7 +1128,7 @@ function DON:GetRunningCard()
     if not session or (session.status ~= "LOBBY" and session.status ~= "RUNNING" and session.status ~= "PAYOUT") then return nil end
     local me = Participant(PlayerName())
     return {
-        id = "DON:" .. session.id, mode = "DOUBLE_OR_NOTHING", don = true, minimum=session.stake, createdAt = session.createdAt or tonumber(tostring(session.id):match("^(%d+)")),
+        id = "DON:" .. session.id, host=session.host, mode = "DOUBLE_OR_NOTHING", don = true, minimum=session.stake, createdAt = session.createdAt or tonumber(tostring(session.id):match("^(%d+)")),
         participantCount = PlayerCount(),
         result = session.status=="PAYOUT" and {name=session.winner} or nil,
         context = StatusText(session.status) .. " · Round " .. tostring(session.round or 0) .. "/" .. tostring(session.maxRounds or 5) .. " · " .. PlayerCount() .. " players",

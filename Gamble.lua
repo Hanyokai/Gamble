@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.23"
+local ADDON_VERSION = "0.23.24"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2416,6 +2416,18 @@ function Gamble:CreateUI()
     cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -18, 16); cancel:SetScript("OnClick", function()
         if IsShiftKeyDown and IsShiftKeyDown() then Gamble:RequestForceDelete() else Gamble:RequestCancel() end
     end); cancel:Hide(); self.cancelButton = cancel
+    local leave=CreateFrame("Button",nil,f)
+    leave:SetFrameLevel(f:GetFrameLevel()+120)
+    leave:SetSize(28,28);leave:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-18,16)
+    local leaveIcon=leave:CreateTexture(nil,"ARTWORK");leaveIcon:SetAllPoints();leaveIcon:SetAtlas("128-RedButton-Delete",false)
+    leave:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
+    leave:SetScript("OnClick",function(button) Gamble:HideClientWager(button.wager) end)
+    leave:SetScript("OnEnter",function(button)
+        GameTooltip:SetOwner(button,"ANCHOR_TOP");GameTooltip:SetText("Leave / hide bet")
+        GameTooltip:AddLine("Remove this bet from your view. Existing stakes and payments are unchanged.",1,1,1,true);GameTooltip:Show()
+    end)
+    leave:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    leave:Hide();self.clientLeaveButton=leave
     local finishSeries = MakeButton(f, 110, 24, "Finish Series")
     finishSeries:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -56, 16)
     finishSeries:SetScript("OnClick", function() if state.active and state.active.raidNight then Gamble:FinishRaidNight(state.active) else FinalizeSeries() end end)
@@ -2562,6 +2574,7 @@ function Gamble:CreateUI()
 end
 
 function Gamble:ShowWagerInvite(sender, wager)
+    if self:IsClientWagerHidden(wager) then return end
     if wager and wager.rematchOf and wager.rematchNoWinner then return end
     if not self.inviteFrame or not GambleDB.settings or GambleDB.settings.autoWagerPopup == false then return end
     local member = FindRosterByName(sender)
@@ -2576,6 +2589,7 @@ function Gamble:ShowWagerInvite(sender, wager)
     self.inviteFrame:Show(); self.inviteFrame:Raise()
 end
 function Gamble:ShowNextRoundInvite(wager)
+    if self:IsClientWagerHidden(wager) then return end
     if not self.inviteFrame or not wager or not wager.rematchNoWinner or wager.setupPending or wager.locked or wager.result or wager.testMode or SamePlayer(wager.host,PlayerName()) then return end
     local own=OwnBet(wager)
     local preset
@@ -2952,6 +2966,7 @@ local function WinnerWager()
 end
 
 function Gamble:NotifyBossChoicesChanged(a,key)
+    if self:IsClientWagerHidden(a) then return end
     if not a or a.testMode or a.result or SamePlayer(a.host,PlayerName()) or not OwnBet(a) then return end
     a.bossChoiceNotices=a.bossChoiceNotices or {}
     if a.bossChoiceNotices[key] then return end
@@ -2960,6 +2975,7 @@ function Gamble:NotifyBossChoicesChanged(a,key)
 end
 function Gamble:RefreshBossChoiceNotice()
     local a=self.bossChoiceNotice
+    if self:IsClientWagerHidden(a) then self.bossChoiceNotice=nil;return end
     if not a or (InCombatLockdown and InCombatLockdown()) then return end
     self.bossChoiceNotice=nil
     if a.result then return end
@@ -4105,15 +4121,35 @@ function Gamble:RefreshDetailsPopup(wager, text)
     if self.detailsPopup then self.detailsPopup:Hide() end
 end
 
+function Gamble:IsClientWagerHidden(wager)
+    if not wager then return false end
+    local id=wager.don and not tostring(wager.id):match("^DON:") and ("DON:"..wager.id) or wager.id
+    local hidden=GambleDB and GambleDB.clientHiddenWagers and GambleDB.clientHiddenWagers[CharacterStorageKey()]
+    return hidden and hidden[id]==true or false
+end
+function Gamble:HideClientWager(wager)
+    if not wager or not wager.host or SamePlayer(wager.host,PlayerName()) then return false end
+    GambleDB=GambleDB or {};GambleDB.clientHiddenWagers=GambleDB.clientHiddenWagers or {}
+    local key=CharacterStorageKey();GambleDB.clientHiddenWagers[key]=GambleDB.clientHiddenWagers[key] or {}
+    GambleDB.clientHiddenWagers[key][wager.id]=true
+    if self.inviteFrame then self.inviteFrame:Hide() end
+    self:CloseAuxiliaryWindows();state.active=nil;self.detailWagerID=nil;self.uiTab="RUNNING"
+    SaveSession();self:Refresh();return true
+end
+function Gamble:RefreshClientLeaveButton(wager)
+    if not self.clientLeaveButton then return end
+    self.clientLeaveButton.wager=wager
+    self.clientLeaveButton:SetShown(wager and wager.host and not SamePlayer(wager.host,PlayerName()) and not self:IsClientWagerHidden(wager) or false)
+end
 local function ActiveWagers()
     local wagers = {}
-    if GambleRPS then local rps=GambleRPS:GetRunningCard(); if rps then wagers[#wagers+1]=rps end end
+    if GambleRPS then local rps=GambleRPS:GetRunningCard(); if rps and not Gamble:IsClientWagerHidden(rps) then wagers[#wagers+1]=rps end end
     for _, wager in ipairs(state.wagers or {}) do
-        if not wager.hostMissing and not (wager.result and wager.result.cancelled) then wagers[#wagers + 1] = wager end
+        if not wager.hostMissing and not Gamble:IsClientWagerHidden(wager) and not (wager.result and wager.result.cancelled) then wagers[#wagers + 1] = wager end
     end
     if GambleDON and GambleDON.GetRunningCard then
         local don = GambleDON:GetRunningCard()
-        if don then wagers[#wagers + 1] = don end
+        if don and not Gamble:IsClientWagerHidden(don) then wagers[#wagers + 1] = don end
     end
     table.sort(wagers, function(left, right) return (tonumber(left.createdAt) or 0) > (tonumber(right.createdAt) or 0) end)
     return wagers
@@ -4163,7 +4199,7 @@ end
 
 function Gamble:ShowWagerDetails(wager)
     self:CloseBankPanel()
-    if not wager then return end
+    if not wager or self:IsClientWagerHidden(wager) then return end
     if self.resultComparison and self.resultComparison.id~=wager.id then self:CloseResultComparison() end
     if wager.rps and GambleRPS then GambleRPS:ShowDetails(); return end
     if wager.don and GambleDON and GambleDON.ShowDetails then GambleDON:ShowDetails(); return end
@@ -4521,6 +4557,7 @@ function Gamble:Refresh()
     if self.itemLootFrame then self.itemLootFrame:Hide() end
     GambleDamageBets.main=self
     if not self.frame then return end
+    self:RefreshClientLeaveButton(nil)
     if self.seriesSelectedFace then self.seriesSelectedFace:Hide() end
     if self.seriesSelectedPortrait then self.seriesSelectedPortrait:Hide() end
     if self.seriesNavigationBackground then self.seriesNavigationBackground:Hide() end
@@ -4571,13 +4608,14 @@ function Gamble:Refresh()
     if rpsView and GambleRPS then
         self:SetFormAreaVisible(false); self.typeDropdown:SetShown(self.uiTab=="NEW")
         if GambleDON then GambleDON:HideEmbedded() end
-        GambleRPS:RenderEmbedded(self,self.uiTab=="NEW"); self:RefreshDetailsPopup(nil); return
+        GambleRPS:RenderEmbedded(self,self.uiTab=="NEW");if self.uiTab=="RPS_DETAIL" then self:RefreshClientLeaveButton(GambleRPS:GetRunningCard()) end; self:RefreshDetailsPopup(nil); return
     end
     local donView = (self.uiTab == "NEW" and state.selectedType == "DOUBLE_OR_NOTHING") or self.uiTab == "DON_DETAIL"
     if donView and GambleDON and GambleDON.RenderEmbedded then
         self:SetFormAreaVisible(false)
         self.typeDropdown:SetShown(self.uiTab == "NEW")
         GambleDON:RenderEmbedded(self, self.uiTab == "NEW")
+        if self.uiTab=="DON_DETAIL" then self:RefreshClientLeaveButton(GambleDON:GetRunningCard()) end
         self:RefreshDetailsPopup(nil)
         return
     elseif GambleDON and GambleDON.HideEmbedded then GambleDON:HideEmbedded() end
@@ -4648,6 +4686,7 @@ function Gamble:Refresh()
     local canFinishSeries = a and IsBossSeries(a.mode) and not a.rankSingleBoss and (a.locked or (a.raidNight and not a.setupPending and a.awaitingStart==false)) and not a.result and SamePlayer(a.host, PlayerName())
     self.cancelButton:SetShown(a and SamePlayer(a.host, PlayerName()) and (a.result or not a.locked or canFinishSeries))
     self.cancelButton:Enable(); self.cancelButton:SetText(a and a.result and "Delete Bet" or (a and a.cancelVote and "Withdraw cancellation request" or "Cancel Bet"))
+    self:RefreshClientLeaveButton(a)
     if self.finishSeriesButton then self.finishSeriesButton:SetShown(canFinishSeries and not a.cancelVote or false);self.finishSeriesButton:SetText(a and a.raidNight and "Finish Raid Night" or "Finish Series") end
     if not a then
         if not state.selectedType then

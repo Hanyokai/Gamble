@@ -1,6 +1,7 @@
 -- Character-local, result-based betting statistics. Amounts are copper.
 GambleRating={}
 local R=GambleRating
+local function NewFrame(...) return (GambleUIStyle and GambleUIStyle.CreateFrame or CreateFrame)(...) end
 local function key(name) return tostring(name or ''):lower():match('^[^%-]+') end
 local function identity()
     local name,realm=UnitFullName('player')
@@ -78,7 +79,7 @@ function R:Refresh()
 end
 function R:Toggle(main)
     if not self.frame then
-        local f=CreateFrame('Frame','GambleRatingFrame',main.frame,'BasicFrameTemplateWithInset')
+        local f=NewFrame('Frame','GambleRatingFrame',main.frame,'BasicFrameTemplateWithInset')
         f:SetSize(430,330);f:SetPoint('TOPLEFT',main.frame,'TOPRIGHT',8,0);f:SetFrameStrata('FULLSCREEN_DIALOG');f:SetClampedToScreen(true)
         f:HookScript('OnMouseDown',function() f:Raise() end)
         f.TitleText:SetText('Gypsy Gamble - Rating')

@@ -1,6 +1,7 @@
 -- Host-authoritative multiplayer RPS; no combat data, no chat-channel messages.
 GambleRPS={}
 local R=GambleRPS
+local CreateFrame=GambleUIStyle and GambleUIStyle.CreateFrame or CreateFrame
 local prefix="GambleRPS1"
 local game,main,view,incoming,trade
 local broadcast
@@ -376,6 +377,7 @@ function R:RequestSync(force)
 end
 function R:ShowDetails() if main then main.uiTab="RPS_DETAIL"; main.frame:Show(); self:RequestSync(); refresh() end end
 function R:ShowInvitation()
+    if main and main.IsClientWagerHidden and game and main:IsClientWagerHidden(self:GetRunningCard()) then return end
     if not game or game.status~="LOBBY" or host() or own() or invited[game.id] then return end
     if GambleDB and GambleDB.settings and GambleDB.settings.autoWagerPopup==false then return end
     if not StaticPopupDialogs or not StaticPopup_Show then return end
