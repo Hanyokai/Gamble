@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.09"
+local ADDON_VERSION = "0.23.10"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2488,6 +2488,7 @@ function Gamble:CarryRematchStakes(source,target)
                 if ok then
                     local transferred={};for key,value in pairs(bet) do transferred[key]=value end
                     if bet.picks then transferred.picks={};for i,pick in ipairs(bet.picks) do transferred.picks[i]={guid=pick.guid,name=pick.name} end end
+                    if target.rankRoundFresh then transferred.picks={{guid="RANK_PENDING",name="No prediction"}} end
                     target.bets[bet.bettor]=transferred;SetPaymentStatus(target,bet.bettor,"PAID")
                     target.readyStatus=target.readyStatus or {};target.readyStatus[bet.bettor]=false
                     source.refundsRolledTo=source.refundsRolledTo or {};source.refundsRolledTo[CanonicalPlayerName(bet.bettor)]=target.id
@@ -2498,6 +2499,15 @@ function Gamble:CarryRematchStakes(source,target)
         end
     end
     return changed
+end
+function Gamble:ResetDamageRoundChoices(a)
+    a.rankRoundFresh=true;a.readyStatus={};a.rankBossLocks={};a.rankResults={};a.seriesResults={};a.currentSeriesBoss=nil
+    for _,list in ipairs({a.bets or {},a.rematchParticipants or {}}) do
+        for _,bet in pairs(list) do bet.picks={{guid="RANK_PENDING",name="No prediction"}} end
+    end
+    GambleDamageBets.drafts[a.id..":1"]=nil
+    GambleDamageBets.slots=GambleDamageBets.slots or {};GambleDamageBets.slots[a.id..":1"]=1
+    if state.active==a then state.seriesPicks={{guid="RANK_PENDING",name="No prediction"}};state.selectedGUID=nil;state.selectedName=nil;state.seriesStep=1 end
 end
 function Gamble:ChooseDamageContinuation(a,boss)
     if not a or a.mode~="BOSS_DAMAGE_SERIES" or a.raidNight or not a.result or not SamePlayer(a.host,PlayerName()) or not boss then return end
@@ -2551,9 +2561,7 @@ function Gamble:RematchWager(a,nextBoss,payAgain)
     end
     if not payAgain then self:CarryRematchStakes(a,nextWager) end
     if nextRound and nextWager.mode=="BOSS_DAMAGE_SERIES" then
-        for _,list in ipairs({nextWager.bets,nextWager.rematchParticipants}) do
-            for _,bet in pairs(list) do if bet.picks then bet.picks={bet.picks[1]} end end
-        end
+        self:ResetDamageRoundChoices(nextWager)
     end
     a.rematchID=id
     AnnounceWager(nextWager);SaveSession();self:ShowWagerDetails(nextWager)
@@ -3908,6 +3916,9 @@ function Gamble:ShowWagerDetails(wager)
     if wager.don and GambleDON and GambleDON.ShowDetails then GambleDON:ShowDetails(); return end
     local source=wager.rematchOf and FindWager(wager.rematchOf)
     if source and not wager.locked and not wager.result and self:CarryRematchStakes(source,wager) then AnnounceWager(wager);SaveSession() end
+    if wager.mode=="BOSS_DAMAGE_SERIES" and wager.rankSingleBoss and wager.rematchOf and not wager.rankRoundFresh and not wager.result and not wager.locked and wager.awaitingStart~=false and SamePlayer(wager.host,PlayerName()) then
+        self:ResetDamageRoundChoices(wager);AnnounceWager(wager);SaveSession()
+    end
     self.uiTab = "DETAIL"; self.detailWagerID = wager.id; state.active = wager
     local own = OwnBet(wager)
     local preset

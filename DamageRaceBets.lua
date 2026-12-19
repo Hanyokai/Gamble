@@ -13,13 +13,13 @@ function B:ReplaceBossList(a,bosses,localPicks)
     for i,boss in ipairs(bosses) do if not old[i] or old[i].name~=boss.name then changed=true end end
     if not changed then a.bosses=bosses;return localPicks or {} end
     if a.rankSingleBoss and #old==1 and #bosses==1 then
-        a.bosses=bosses;a.readyStatus={};self.drafts={};self.slot=1
+        a.bosses=bosses;a.readyStatus={};self.drafts={};self.slots={};self.slot=1
         return localPicks or {}
     end
     for _,bet in pairs(a.bets or {}) do bet.picks=self:RemapBossPicks(old,bosses,bet.picks) end
     local picks=self:RemapBossPicks(old,bosses,localPicks)
     a.bosses=bosses;a.readyStatus={}
-    self.drafts={};self.slot=1
+    self.drafts={};self.slots={};self.slot=1
     return picks
 end
 local bossTargetUnits={"target"}
@@ -233,8 +233,9 @@ function B:Choose(main,state,member)
         draft=self:Decode(a.mode=="BOSS_DAMAGE_SERIES" and own and own.picks and own.picks[index] and own.picks[index].guid or own and own.targetGUID)
         self.drafts[key]=draft
     end
-    local slot=self.slot or 1
-    for i,guid in pairs(draft) do if guid==member.guid and i~=slot then draft[i]=nil end end
+    self.slots=self.slots or {}
+    local slot=self.slots[key] or 1
+    for i,guid in pairs(draft) do if guid==member.guid and i~=slot then draft[i]=draft[slot] end end
     draft[slot]=member.guid
     local complete=true; for i=1,self:Places(a) do if not draft[i] then complete=false end end
     local token=complete and "RANK:"..table.concat(draft,",") or nil
@@ -243,7 +244,7 @@ function B:Choose(main,state,member)
         state.seriesPicks[index]=token and {guid=token,name="Top 3"} or nil
         if token and main:GetOwnRankBet(a) then main:SubmitBossRankPick(a,index,token) end
     end
-    self.slot=slot%self:Places(a)+1
+    self.slots[key]=slot%self:Places(a)+1
     return true
 end
 function B:PreparePicks(a,picks)
@@ -362,6 +363,7 @@ function B:Cleanup(main)
     for key in pairs(self.drafts) do
         if not live(key:match("^(.*):%d+$")) then self.drafts[key]=nil end
     end
+    for key in pairs(self.slots or {}) do if not live(key:match("^(.*):%d+$")) then self.slots[key]=nil end end
     for _,cache in ipairs({self.targetSent or {},self.targetBroadcast or {}}) do
         for key in pairs(cache) do if not live(key:match("^(.*):%d+$")) then cache[key]=nil end end
     end
