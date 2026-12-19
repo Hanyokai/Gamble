@@ -15,6 +15,11 @@ local function readable(v) return not (canaccessvalue and not canaccessvalue(v))
 local function key(n) return (tostring(n or ""):match("^[^%- ]+") or ""):lower() end
 local function same(a,b) return a and b and key(a)==key(b) end
 local function me() local n,r=UnitFullName("player"); return n and (r and r~="" and n.."-"..r or n) or UnitName("player") end
+function R:RoundResultText(line)
+    local prefix,winner,suffix=tostring(line or ""):match("^(Round %d+: )(.+)( wins!)$")
+    if not winner then return tostring(line or "") end
+    return prefix..(same(winner,me()) and "|cff55ff55" or "|cffff5555")..winner.."|r"..suffix
+end
 local function host() return game and same(game.host,me()) end
 local function printLine(s) if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cffd8b65cGamble RPS:|r "..s) end end
 local function groupMember(name)
@@ -138,7 +143,7 @@ local function settleBout()
         winner.points=winner.points+1
         game.notice="Round "..game.round..": "..short(winner.name).." wins!"
         game.history=game.history or {}; game.history[#game.history+1]=game.notice
-        printLine("|cff55ff55"..game.notice.."|r")
+        printLine(R:RoundResultText(game.notice))
         if winner.points>=math.floor(game.bestOf/2)+1 then
             game.winner=winner.name; resolve(false)
         else game.round=game.round+1; for _,p in ipairs(players()) do p.active=true end; nextBout() end
@@ -362,7 +367,7 @@ function R:RefreshChoicePopup()
     local history=game.history or {}
     local latest=history[#history]
     local status=participant.chosen and "Waiting for other players..." or (participant.active and "Choose your sign" or "Waiting for this round to finish...")
-    local resultText=game.reveal and game.reveal.draw and "|cffffff00Draw — choose again.|r\n" or (latest and ("|cff55ff55"..latest.."|r\n") or "")
+    local resultText=game.reveal and game.reveal.draw and "|cffffff00Draw — choose again.|r\n" or (latest and (self:RoundResultText(latest).."\n") or "")
     popup.result:SetText(resultText..status)
     popup:Show()
 end
@@ -484,7 +489,7 @@ function R:RenderEmbedded(controller,config)
     view.heading:SetText("Rock Paper Scissors — "..(statusLabels[game.status] or game.status))
     view.bank:SetText("Bank: "..short(game.host))
     view.meta:SetText("Pot: "..moneyText(pot()).."    "..(game.stake==0 and (GambleUIStyle and GambleUIStyle.FreeModeText or "Pussy Mode") or "Stake: "..moneyText(game.stake)).."    Best of: "..game.bestOf.."    Round: "..game.round.."    Players: "..#players())
-    view.notice:SetText("|cff55ff55"..(game.status=="DONE" and ("WINNER: "..short(game.winner).." — Payout: "..moneyText(pot())) or game.notice or game.status).."|r")
+    view.notice:SetText(game.status=="DONE" and ("WINNER: "..(same(game.winner,me()) and "|cff55ff55" or "|cffff5555")..short(game.winner).."|r — Payout: "..moneyText(pot())) or self:RoundResultText(game.notice or game.status))
     view.join:SetShown(game.status=="LOBBY" and not p)
     view.ready:SetShown(game.status=="LOBBY" and p~=nil and not host()); view.ready:SetEnabled(p and p.paid or false); view.ready:SetText(p and p.ready and "Not Ready" or "Ready")
     view.start:SetShown(host() and game.status=="LOBBY")
@@ -517,7 +522,7 @@ function R:RenderEmbedded(controller,config)
         row.state:SetText(game.status=="LOBBY" and (player.ready and "|cff55ff55READY|r" or "|cffffcc55NOT READY|r") or (player.active and "|cff55ff55ACTIVE|r" or "|cffff5555OUT|r"))
         row.sign:SetText((player.lastSign and (labels[player.lastSign] or "-") or "")..(game.status=="RUNNING" and player.active and (player.chosen and " · chosen" or " · choosing") or "")); row:Show()
     end
-    local history={}; for _,line in ipairs(game.history or {}) do history[#history+1]="|cff55ff55"..line.."|r" end
+    local history={}; for _,line in ipairs(game.history or {}) do history[#history+1]=self:RoundResultText(line) end
     view.history:ClearAllPoints(); view.history:SetPoint("TOPLEFT",6,-(#players()*46+8)); view.history:SetText(#history>0 and ("|cffffd100Round History|r\n"..table.concat(history,"\n")) or "")
     view.content:SetHeight(math.max(1,#players()*46+(#history>0 and (#history*16+35) or 0)))
     if view.paymentGame~=game.id then view.paymentGame=game.id; view.paymentsOpen=false; view.paymentAutoOpened=false; view.paymentDismissed=false end

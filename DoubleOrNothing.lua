@@ -209,7 +209,7 @@ end
 local function TradeIntent()
     if not session then return end
     local me = Participant(PlayerName())
-    if session.status == "PAYOUT" and IsHost() and not session.payoutDone and not SamePlayer(session.winner, session.host) then
+    if session.status == "PAYOUT" and session.stake>0 and IsHost() and not session.payoutDone and not SamePlayer(session.winner, session.host) then
         return { name = session.winner, label = "Pay Winner", prepare = function() DON:PreparePayout() end }
     elseif session.status == "LOBBY" and me and not me.paid and not IsHost() then
         return { name = session.host, prepare = function() Print("Payment: " .. Money(session.stake) .. " to " .. ShortName(session.host) .. ". Enter gold manually.") end }
@@ -524,8 +524,10 @@ function DON:RefreshDicePopup()
             self:StopMovingOrSizing(); local x,y=self:GetCenter(); local cx,cy=UIParent:GetCenter()
             if x and y and cx and cy then GambleDONDB.dicePosition={x=x-cx,y=y-cy} end
         end)
-        local b=CreateFrame("Button",nil,popup); b:SetSize(48,48); b:SetPoint("TOP",0,0)
-        b.icon=b:CreateTexture(nil,"ARTWORK"); b.icon:SetAllPoints(); b.icon:SetAtlas("lootroll-toast-icon-need-up",false)
+        local b=CreateFrame("Button",nil,popup,"BackdropTemplate"); b:SetSize(48,48); b:SetPoint("TOP",0,0)
+        b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=10})
+        b:SetBackdropColor(.025,.025,.025,.98);b:SetBackdropBorderColor(.38,.38,.38,1)
+        b.icon=b:CreateTexture(nil,"ARTWORK");b.icon:SetPoint("TOPLEFT",4,-4);b.icon:SetPoint("BOTTOMRIGHT",-4,4);b.icon:SetAtlas("lootroll-toast-icon-need-up",false)
         b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
         b:SetScript("OnClick",function() DON:Roll(); DON:RefreshDicePopup() end)
         b:SetScript("OnEnter",function(self)
@@ -1087,7 +1089,7 @@ local function EnsureEmbedded(main)
     embeddedRollIcon:SetAtlas("lootroll-toast-icon-need-up", false)
     ui.embPayout = MakeButton(game, 210, "Pay Winner"); ui.embPayout:SetPoint("BOTTOMRIGHT", -2, 39); ui.embPayout:SetScript("OnClick", function() DON:PreparePayout() end)
     ui.embTrade = CreateFrame("Button", nil, game, "UIPanelButtonTemplate,InsecureActionButtonTemplate")
-    ui.embTrade:SetSize(210, 26); ui.embTrade:SetPoint("BOTTOMRIGHT", -2, 5)
+    ui.embTrade:SetSize(210, 26); ui.embTrade:SetPoint("BOTTOMLEFT", 2, 5)
     GambleTradeAction:Attach(ui.embTrade, TradeIntent, Print)
     ui.embAbort = CreateFrame("Button", nil, game)
     ui.embAbort:SetSize(28, 28)
@@ -1195,7 +1197,7 @@ function DON:RenderEmbedded(main, creationMode)
     GambleTradeAction:Prepare(ui.embTrade)
     if not (InCombatLockdown and InCombatLockdown()) then
         ui.embTrade:ClearAllPoints()
-        ui.embTrade:SetPoint("BOTTOMRIGHT", -2, session and session.status == "PAYOUT" and 39 or 5)
+        ui.embTrade:SetPoint("BOTTOMLEFT", 2, session and session.status == "PAYOUT" and 39 or 5)
     end
     local activeSession = session and (session.status ~= "DONE" or not IsHost()) and session.status ~= "ABORTED"
     ui.embeddedConfig:SetShown(not activeSession)
