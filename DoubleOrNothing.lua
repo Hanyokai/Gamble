@@ -1129,6 +1129,7 @@ function DON:GetRunningCard()
     local me = Participant(PlayerName())
     return {
         id = "DON:" .. session.id, mode = "DOUBLE_OR_NOTHING", don = true, minimum=session.stake, createdAt = session.createdAt or tonumber(tostring(session.id):match("^(%d+)")),
+        participantCount = PlayerCount(),
         context = StatusText(session.status) .. " · Round " .. tostring(session.round or 0) .. "/" .. tostring(session.maxRounds or 5) .. " · " .. PlayerCount() .. " players",
         summary = "Stake: " .. Money(session.stake) .. "    Pot: " .. Money(Pot()) .. (me and ("    " .. (me.active and "ACTIVE" or "OUT")) or "    not joined"),
     }

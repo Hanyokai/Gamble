@@ -221,6 +221,7 @@ end
 function B:Choose(main,state,member)
     local a=state.active
     if not a or a.result then return true end
+    if main.IsBossConfigurationLocked and main:IsBossConfigurationLocked(a) then return true end
     local index=a.mode=="BOSS_DAMAGE_SERIES" and state.seriesStep or 1
     if a.mode=="BOSS_DAMAGE_SERIES" then
         if self:BossPickLocked(a,index) then return true end
