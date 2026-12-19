@@ -593,6 +593,7 @@ frame:SetScript("OnUpdate",function(_,dt)
     if maintenanceElapsed>=1 then
         maintenanceElapsed=0
         if B.main.RetryBossListSync then B.main:RetryBossListSync() end
+        if B.main.RetryPendingSeriesJoin then B.main:RetryPendingSeriesJoin() end
         B:Cleanup(B.main)
         local armed,hostArmed=false,false
         for _,a in ipairs(B.main:GetDamageRaceWagers()) do

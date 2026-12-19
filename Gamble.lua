@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.31"
+local ADDON_VERSION = "0.23.32"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1766,6 +1766,18 @@ function Gamble:RetryBossListSync()
             else state.bossListRetries[a.id]=nil end
         end
     end
+end
+function Gamble:RetryPendingSeriesJoin()
+    local request=state.pendingJoin
+    local a=request and FindWager(request.id)
+    if not a or a.result or a.setupPending or a.awaitingStart==false or not request.picks or not request.stake or request.stake<=0 or SamePlayer(a.host,PlayerName()) or not IsInOurGroup(a.host) then return end
+    if a.mode~="BOSS_DAMAGE_SERIES" and not a.raidNight then return end
+    if not a.rankListSignature or a.rankListSignature~=self:BossListSignature(a.bosses) then return end
+    local now=GetTime();local retry=state.seriesJoinRetry
+    if retry and retry.request==request and now-retry.stamp<3 then return end
+    state.seriesJoinRetry={request=request,stamp=now}
+    request.rankListRevision=a.rankListRevision;request.rankListSignature=a.rankListSignature
+    Send("SERIES_JOIN_BEGIN",a.id,request.totalStake,request.stake,#a.bosses,a.rankListRevision,a.rankListSignature)
 end
 function Gamble:IsBossUnavailable(a,boss)
     if not a or not boss then return false end
@@ -5539,7 +5551,7 @@ function Gamble:BindEscrowTrade(sender, request)
     if not context or context.direction ~= "unassigned" or not wager or not SamePlayer(wager.host, PlayerName()) then return end
     if not SamePlayer(context.partner, sender) then return end
     context.direction, context.sender, context.request = "incoming", sender, request
-    if context.confirmed then self:CompleteEscrowTrade() end
+    if context.confirmed or context.bothAccepted then self:CompleteEscrowTrade() end
 end
 
 function Gamble:CompletePayoutTrade()
@@ -6115,8 +6127,13 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
     elseif command == "SERIES_JOIN_BEGIN" then
         local a, totalStake, additionalStake, count = FindWager(p[2]), tonumber(p[3]), tonumber(p[4]), tonumber(p[5])
         if a and a.raidNight and SamePlayer(a.host,PlayerName()) and totalStake~=a.minimum then AnnounceWager(a);return end
-        if a and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and SamePlayer(a.host,PlayerName()) and (a.setupPending or (a.rankListRevision and (tonumber(p[6])~=a.rankListRevision or p[7]~=a.rankListSignature))) then
-            self:SendRankBossList(a);return
+        if a and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and SamePlayer(a.host,PlayerName()) then
+            if a.setupPending then self:SendRankBossList(a);return end
+            if a.rankListRevision and (tonumber(p[6])~=a.rankListRevision or p[7]~=a.rankListSignature) then
+                -- Membership/payment use the host's current list. A stale list
+                -- must not drop a join or leave a completed trade unassigned.
+                self:SendRankBossList(a)
+            end
         end
         local _, oldBet = FindBetKey(a, sender)
         -- The participant retries its predictions after trade completion. An
