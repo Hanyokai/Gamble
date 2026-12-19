@@ -388,8 +388,8 @@ function R:ShowInvitation()
     StaticPopup_Show("GAMBLE_RPS_INVITE",short(game.host),game.bestOf,game.id)
 end
 function R:GetRunningCard()
-    if not game or game.status=="CLOSED" then return end
-    return {id=game.id,rps=true,mode="ROCK_PAPER_SCISSORS",host=game.host,createdAt=game.createdAt or 0,minimum=game.stake,pool=pot(),participantCount=#players(),locked=game.status~="LOBBY",title="Rock Paper Scissors",context=game.status.." · Best of "..game.bestOf,result=game.status=="DONE" and {name=game.winner} or nil}
+    if not game or (game.status=="CLOSED" and (host() or not game.winner)) then return end
+    return {id=game.id,rps=true,mode="ROCK_PAPER_SCISSORS",host=game.host,createdAt=game.createdAt or 0,minimum=game.stake,pool=pot(),participantCount=#players(),locked=game.status~="LOBBY",title="Rock Paper Scissors",context=game.status.." · Best of "..game.bestOf,result=(game.status=="DONE" or game.status=="CLOSED") and {name=game.winner} or nil}
 end
 local function text(parent,label,x,y)
     local f=parent:CreateFontString(nil,"OVERLAY","GameFontHighlight"); f:SetPoint("TOPLEFT",x,y); f:SetText(label); return f
@@ -572,7 +572,7 @@ local function receive(message,sender)
     elseif cmd=="HISTORY" then if #incoming.history<15 then incoming.history[#incoming.history+1]=p[4] end
     elseif cmd=="END" then
         local n=0; for _ in pairs(incoming.players) do n=n+1 end
-        if n==incoming.expected then game=incoming; incoming=nil; if game.status=="CLOSED" then returnToOverview() end; refresh(); R:ShowInvitation() end
+        if n==incoming.expected then game=incoming; incoming=nil; if game.status=="CLOSED" and (host() or not game.winner) then returnToOverview() end; refresh(); R:ShowInvitation() end
     end
 end
 local function money()

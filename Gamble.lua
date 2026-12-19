@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.24"
+local ADDON_VERSION = "0.23.27"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -5245,20 +5245,24 @@ end
 function Gamble:ForceDeleteWager(wagerID,fromHost)
     local a=FindWager(wagerID)
     if not a or (not fromHost and not SamePlayer(a.host,PlayerName())) then return end
+    -- Settled client history belongs to that client, even after host deletion.
+    if fromHost and a.result then return end
+    local finished=a.result~=nil
     state.active=a
     if not a.result then FinalizeCancel(fromHost) end
-    if not fromHost then Send("FORCE_DELETE",a.id) end
+    if not fromHost and not finished then Send("FORCE_DELETE",a.id) end
     if state.pendingJoin and state.pendingJoin.id==a.id then state.pendingJoin=nil end
     for sender,request in pairs(state.escrowRequests) do if request.id==a.id then state.escrowRequests[sender]=nil end end
     if state.tradeContext and state.tradeContext.request and state.tradeContext.request.id==a.id then state.tradeContext=nil end
     RemoveWager(a)
     state.active=nil;self.detailWagerID=nil;self.uiTab="RUNNING"
     self:CloseAuxiliaryWindows();SaveSession();self:Refresh()
-    Print("Bet permanently removed. Outstanding refunds and payouts remain payable.")
+    Print(finished and "Finished bet removed from your view only. Client results and outstanding payments are unchanged." or "Bet permanently removed. Outstanding refunds and payouts remain payable.")
 end
 function Gamble:RequestForceDelete()
     local a=state.active
     if not a or not SamePlayer(a.host,PlayerName()) then Print("Select your own bet first.");return end
+    if a.result then self:ForceDeleteWager(a.id,false);return end
     StaticPopup_Show("GAMBLE_FORCE_DELETE",nil,nil,a.id)
 end
 StaticPopupDialogs.GAMBLE_FORCE_DELETE={
@@ -6313,7 +6317,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         if a and p[2] == a.id and SamePlayer(sender, a.host) then StaticPopup_Hide("GAMBLE_CANCEL_REQUEST"); Print("Cancellation was not unanimous. The bet remains open.") end
     elseif command == "CANCEL_FINAL" then
         local a = FindWager(p[2])
-        if a and p[2] == a.id and SamePlayer(sender, a.host) then StaticPopup_Hide("GAMBLE_CANCEL_REQUEST"); state.active = a; FinalizeCancel(true) end
+        if a and not a.result and p[2] == a.id and SamePlayer(sender, a.host) then StaticPopup_Hide("GAMBLE_CANCEL_REQUEST"); state.active = a; FinalizeCancel(true) end
     end
 end
 

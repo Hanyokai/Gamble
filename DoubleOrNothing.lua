@@ -1125,12 +1125,12 @@ local function EnsureEmbedded(main)
 end
 
 function DON:GetRunningCard()
-    if not session or (session.status ~= "LOBBY" and session.status ~= "RUNNING" and session.status ~= "PAYOUT") then return nil end
+    if not session or (session.status ~= "LOBBY" and session.status ~= "RUNNING" and session.status ~= "PAYOUT" and not (session.status=="DONE" and not IsHost())) then return nil end
     local me = Participant(PlayerName())
     return {
         id = "DON:" .. session.id, host=session.host, mode = "DOUBLE_OR_NOTHING", don = true, minimum=session.stake, createdAt = session.createdAt or tonumber(tostring(session.id):match("^(%d+)")),
         participantCount = PlayerCount(),
-        result = session.status=="PAYOUT" and {name=session.winner} or nil,
+        result = (session.status=="PAYOUT" or session.status=="DONE") and {name=session.winner} or nil,
         context = StatusText(session.status) .. " · Round " .. tostring(session.round or 0) .. "/" .. tostring(session.maxRounds or 5) .. " · " .. PlayerCount() .. " players",
         summary = "Stake: " .. Money(session.stake) .. "    Pot: " .. Money(Pot()) .. (me and ("    " .. (me.active and "ACTIVE" or "OUT")) or "    not joined"),
     }
@@ -1197,7 +1197,7 @@ function DON:RenderEmbedded(main, creationMode)
         ui.embTrade:ClearAllPoints()
         ui.embTrade:SetPoint("BOTTOMRIGHT", -2, session and session.status == "PAYOUT" and 39 or 5)
     end
-    local activeSession = session and session.status ~= "DONE" and session.status ~= "ABORTED"
+    local activeSession = session and (session.status ~= "DONE" or not IsHost()) and session.status ~= "ABORTED"
     ui.embeddedConfig:SetShown(not activeSession)
     ui.embeddedGame:SetShown(activeSession and true or false)
     ui.embeddedHeading:SetText(activeSession and ("Double or Nothing — " .. StatusText(session.status)) or "Create Double or Nothing")

@@ -163,11 +163,32 @@ function Style:WatchInteractions(frame)
     end
     if frame.GetChildren then for _,child in ipairs({frame:GetChildren()}) do self:WatchInteractions(child) end end
 end
+function Style:ApplyWindowLayer(frame,level)
+    self.layeredWindows=self.layeredWindows or {}
+    self.layeredWindows[frame]=level or 100
+    local trading=self.tradeLayerActive
+    if trading==nil then trading=TradeFrame and TradeFrame:IsShown() end
+    local strata="FULLSCREEN_DIALOG"
+    if trading then
+        local below={BACKGROUND="BACKGROUND",LOW="BACKGROUND",MEDIUM="LOW",HIGH="MEDIUM",DIALOG="HIGH",FULLSCREEN="DIALOG",FULLSCREEN_DIALOG="FULLSCREEN",TOOLTIP="FULLSCREEN_DIALOG"}
+        local tradeStrata=TradeFrame and TradeFrame.GetFrameStrata and TradeFrame:GetFrameStrata() or "DIALOG"
+        strata=below[tradeStrata] or "HIGH"
+    end
+    frame:SetFrameStrata(strata);frame:SetFrameLevel(level or 100)
+end
+function Style:RefreshTradeLayers(trading)
+    self.tradeLayerActive=trading
+    for frame,level in pairs(self.layeredWindows or {}) do self:ApplyWindowLayer(frame,level) end
+end
+local tradeLayers=NativeCreateFrame("Frame")
+tradeLayers:RegisterEvent("TRADE_SHOW");tradeLayers:RegisterEvent("TRADE_CLOSED")
+tradeLayers:SetScript("OnEvent",function(_,event) Style:RefreshTradeLayers(event=="TRADE_SHOW") end)
+Style.tradeLayerFrame=tradeLayers
 function Style.CreateFrame(kind,name,parent,template,...)
     local frame=NativeCreateFrame(kind,name,parent,template,...)
-    if kind=="Frame" and name and name:match("^Gamble") and parent==UIParent then
+    if kind=="Frame" and name and name:match("^Gamble") and (parent==UIParent or (template and template:find("BasicFrameTemplate",1,true))) then
         local function foreground()
-            frame:SetFrameStrata("FULLSCREEN_DIALOG");frame:SetFrameLevel(100)
+            Style:ApplyWindowLayer(frame,100)
         end
         foreground();frame:HookScript("OnShow",foreground)
         UISpecialFrames=UISpecialFrames or {}
@@ -184,7 +205,7 @@ if hooksecurefunc and StaticPopup_Show then
         if type(which)~="string" or not which:match("^GAMBLE") then return end
         for index=1,(STATICPOPUP_NUMDIALOGS or 4) do
             local popup=_G["StaticPopup"..index]
-            if popup and popup.which==which then popup:SetFrameStrata("FULLSCREEN_DIALOG");popup:SetFrameLevel(1000) end
+            if popup and popup.which==which then Style:ApplyWindowLayer(popup,1000) end
         end
     end)
 end
