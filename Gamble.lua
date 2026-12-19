@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.07"
+local ADDON_VERSION = "0.23.08"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -55,7 +55,7 @@ GambleRules = {
 }
 function Gamble:GetRules(mode,wager)
     local context=wager or state.active
-    if mode=="RAID_NIGHT" or (context and context.raidNight and mode==context.mode) or (not context and state.raidNightEnabled and GambleRaidNight and GambleRaidNight:Supported(mode)) then
+    if mode=="RAID_NIGHT" or (context and context.raidNight and mode==context.mode) or (not context and state.raidNightEnabled and self:IsRaidNightInstance() and GambleRaidNight and GambleRaidNight:Supported(mode)) then
         local game=context and context.raidGame or (mode=="NEXT_BOSS" and "DEATH" or mode=="ITEM_DROP" and "LOOT" or "DAMAGE")
         local rule=game=="DEATH" and "Predict the first group member to die on each boss. Correct predictions split that boss's prize." or game=="LOOT" and "Choose one possible drop per boss. All predictions matching verified boss drops split that boss's prize. Unverifiable loot is refunded." or "Each boss pot is split equally between damage ranks (Top 3, or Top 2 with two players). Correct predictions share their rank portion equally."
         return "Raid Night: stake per boss x selected boss count is paid once. "..rule.." Bank fee: 10% of each scored boss pot, plus unclaimed prize portions. If nobody is correct, the bank keeps that boss pot. Unplayed bosses and unreadable results are refunded. Boss list and price are fixed when the lobby opens. The night settles after all bosses, or the host can Finish Raid Night outside combat."
@@ -4103,8 +4103,14 @@ function Gamble:RefreshLMSBossHeader(a)
     self.status:SetText(boss.name.."\nStake: "..Money(a.minimum))
 end
 
+function Gamble:IsRaidNightInstance(a)
+    local name=a and a.instanceName or BettingCreationInstanceName()
+    local entry=name and GambleInstanceCatalog and GambleInstanceCatalog.entries[ResolveInstanceDataName(name)]
+    return entry and entry.kind=="RAID" or false
+end
 function Gamble:SetRaidNightEnabled(enabled)
     local a=state.active
+    if enabled and not self:IsRaidNightInstance(a) then state.raidNightEnabled=false;self:Refresh();return false end
     if not a then state.raidNightEnabled=enabled;self:Refresh();return true end
     local mode=a.creationMode or (a.raidGame=="DEATH" and "NEXT_BOSS" or a.raidGame=="LOOT" and "ITEM_DROP" or a.mode)
     if not a.setupPending or not SamePlayer(a.host,PlayerName()) or not GambleRaidNight:Supported(mode) then self:Refresh();return false end
@@ -4127,7 +4133,9 @@ function Gamble:RefreshRaidNightOption()
     local current=state.active
     local supported=GambleRaidNight and (current and current.raidNight or GambleRaidNight:Supported(current and (current.creationMode or current.mode) or state.selectedType))
     local creating=not current and self.uiTab=="NEW"
-    local formReady=self.actionButton and self.actionButton:IsShown() and supported and not (creating and state.instanceBrowserOpen)
+    local raidInstance=self:IsRaidNightInstance(current)
+    if creating and not raidInstance then state.raidNightEnabled=false end
+    local formReady=self.actionButton and self.actionButton:IsShown() and supported and raidInstance and not (creating and state.instanceBrowserOpen)
     self.raidNightCheck:SetShown(self.frame and self.frame:IsShown() and formReady and (creating or (self.uiTab=="DETAIL" and current and not current.result)) or false)
     self.raidNightCheck:SetChecked(current and current.raidNight or (creating and state.raidNightEnabled) or false)
     self.raidNightCheck:SetEnabled(supported and (creating or (current and current.setupPending and SamePlayer(current.host,PlayerName()))) and true or false)
@@ -4674,7 +4682,8 @@ function Gamble:PrimaryAction()
     local stake = CurrentStake()
     local a = state.active
     local mode=a and a.mode or state.selectedType
-    local raidRequested=not a and (mode=="RAID_NIGHT" or (state.raidNightEnabled and GambleRaidNight:Supported(mode)))
+    if not a and mode=="RAID_NIGHT" and not self:IsRaidNightInstance() then Print("Raid Night is available only for raids.");return end
+    local raidRequested=not a and self:IsRaidNightInstance() and (mode=="RAID_NIGHT" or (state.raidNightEnabled and GambleRaidNight:Supported(mode)))
     local createMode=raidRequested and (mode=="NEXT_BOSS" and "RAID_NIGHT_DEATH" or mode=="ITEM_DROP" and "RAID_NIGHT_LOOT" or "RAID_NIGHT") or state.selectedType
     if raidRequested or (a and a.raidNight and a.setupPending) then
         if stake<=0 then Print("Choose a positive stake per boss.");return end
