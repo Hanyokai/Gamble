@@ -30,13 +30,15 @@ function B:Queue(callback)
 end
 function B:IsMode(mode) return mode == "DAMAGE_RACE" or mode == "BOSS_DAMAGE_SERIES" or mode=="RAID_NIGHT" end
 function B:Places(a)
-    if a.raidNight and a.raidPlaces then return a.raidPlaces end
+    if a.rankPlaces and (a.awaitingStart==false or a.result) then return a.rankPlaces end
+    if a.raidNight and a.raidPlaces and (a.awaitingStart==false or a.result) then return a.raidPlaces end
+    local limit=a.mode=="BOSS_DAMAGE_SERIES" and (a.rankTop or 3) or 3
     if a.mode=="BOSS_DAMAGE_SERIES" and a.rankRoster then
         local count=0; for _ in pairs(a.rankRoster) do count=count+1 end
-        return math.min(3,count)
+        return math.min(limit,count)
     end
     local count=0; for _ in pairs(a.snapshot or {}) do count=count+1 end
-    return math.min(3,count)
+    return math.min(limit,count)
 end
 function B:UpdateRoster(a,roster)
     if a.mode~="BOSS_DAMAGE_SERIES" or a.result then return end
@@ -87,7 +89,7 @@ function B:BossResultText(a,index)
     if result and result.name=="Not scored" then return "|cffaaaaaaErgebnis nicht auswertbar|r" end
     if not ranking or not next(ranking) then return "|cffaaaaaaKein Ergebnis|r" end
     local places={}
-    for place=1,3 do
+    for place=1,(a.rankPlaces or a.rankTop or 3) do
         local names={}
         for guid in pairs(ranking[place] or {}) do
             local member=(a.snapshot or {})[guid]
@@ -163,7 +165,8 @@ function B:LockBossPick(a,index)
         if self.bossPickFrame and self.bossPickFrame:IsShown() then self:RenderBossPick() end
     end
 end
-function B:Ranking(totals)
+function B:Ranking(totals,limit)
+    limit=limit or 3
     local entries={}; for guid,amount in pairs(totals or {}) do
         if amount>0 then entries[#entries+1]={guid=guid,amount=amount} end
     end
@@ -171,13 +174,14 @@ function B:Ranking(totals)
     local result,last,place={},nil,0
     for index,entry in ipairs(entries) do
         if last~=entry.amount then place=index; last=entry.amount end
-        if place>3 then break end
+        if place>limit then break end
         result[place]=result[place] or {}; result[place][entry.guid]=true
     end
     return result
 end
 function B:Pack(ranking)
-    local slots={}; for i=1,3 do
+    local limit=3;for place in pairs(ranking) do limit=math.max(limit,place) end
+    local slots={}; for i=1,math.min(40,limit) do
         local guids={}; for guid in pairs(ranking[i] or {}) do guids[#guids+1]=guid end
         table.sort(guids); slots[i]=table.concat(guids,"/")
     end
@@ -186,7 +190,7 @@ end
 function B:Unpack(token)
     local result={}; local index=0
     for slot in (tostring(token or "")..","):gmatch("(.-),") do
-        index=index+1; if index>3 then break end
+        index=index+1; if index>40 then break end
         result[index]={}; for guid in slot:gmatch("[^/]+") do result[index][guid]=true end
     end
     return result
@@ -240,9 +244,9 @@ function B:Choose(main,state,member)
     draft[slot]=member.guid
     local complete=true; for i=1,self:Places(a) do if not draft[i] then complete=false end end
     local token=complete and "RANK:"..table.concat(draft,",") or nil
-    state.selectedGUID,state.selectedName=token,"Top 3"
+    state.selectedGUID,state.selectedName=token,"Top "..self:Places(a)
     if a.mode=="BOSS_DAMAGE_SERIES" then
-        state.seriesPicks[index]=token and {guid=token,name="Top 3"} or nil
+        state.seriesPicks[index]=token and {guid=token,name=state.selectedName} or nil
         if token and main:GetOwnRankBet(a) then main:SubmitBossRankPick(a,index,token) end
     end
     self.slots[key]=slot%self:Places(a)+1
@@ -546,7 +550,7 @@ frame:SetScript("OnUpdate",function(_,dt)
                 else reason=sessionReason or "The boss damage session could not be identified reliably." end
                 if totals then
                     B.jobs[id]=nil
-                    B.main:RecordBossDamage(job.wager,job.index,B:Ranking(totals))
+                    B.main:RecordBossDamage(job.wager,job.index,B:Ranking(totals,B:Places(job.wager)))
                 elseif GetTime()>=job.deadline then
                     B.jobs[id]=nil; B.main:RecordBossDamage(job.wager,job.index,{},reason or "Boss damage was unavailable.")
                 end

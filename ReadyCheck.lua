@@ -51,9 +51,11 @@ function Ready:Set(wager,name,value,same)
 end
 function Ready:Render(main,wager,visible,same,me,send)
     if not self.scroll then
-        local scroll=CreateFrame("Frame",nil,main.frame)
-        scroll:SetPoint("TOPLEFT",18,-484); scroll:SetPoint("BOTTOMRIGHT",-38,44)
+        local scroll=CreateFrame("ScrollFrame",nil,main.frame)
+        scroll:SetPoint("TOPLEFT",28,-484); scroll:SetPoint("BOTTOMRIGHT",-28,44)
         local content=CreateFrame("Frame",nil,scroll); content:SetSize(450,1); content:SetPoint("TOPLEFT")
+        scroll:SetScrollChild(content)
+        if GambleUIStyle then GambleUIStyle:ScrollList(scroll,content) end
         self.scroll,self.content,self.rows=scroll,content,{}
         local toggle=CreateFrame("Button",nil,main.frame,"UIPanelButtonTemplate")
         toggle:SetSize(120,24); toggle:SetPoint("TOPLEFT",250,-452)
@@ -83,7 +85,9 @@ function Ready:Render(main,wager,visible,same,me,send)
     for index,name in ipairs(names) do
         local row=self.rows[index]
         if not row then
-            row=CreateFrame("Frame",nil,self.content,"BackdropTemplate")
+            row=CreateFrame("Button",nil,self.content,"BackdropTemplate")
+            row:SetScript("OnClick",function(button) if button.wager and button.wager.result then main:ToggleResultComparison(button.wager,button.playerName) end end)
+            row:EnableMouseWheel(true);row:SetScript("OnMouseWheel",self.scroll.gambleWheel)
             row:SetSize(450,36)
             row:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background-Dark",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=8})
             if GambleUIStyle then GambleUIStyle:Row(row) end
@@ -93,8 +97,9 @@ function Ready:Render(main,wager,visible,same,me,send)
             self.rows[index]=row
         end
         local paid=self:IsPaid(wager,name,same)
+        row.wager,row.playerName=wager,name
         local frameWidth=main.frame.GetWidth and main.frame:GetWidth() or 520
-        row:ClearAllPoints();row:SetPoint("TOPLEFT",(frameWidth-36-450)/2,-((index-1)*38))
+        row:ClearAllPoints();row:SetPoint("TOPLEFT",(frameWidth-56-450)/2,-((index-1)*38))
         row.name:SetText((name:match("^([^%-]+)") or name)..(same(name,wager.host) and " (Bank)" or ""))
         row.payment:SetText(paid and "|cff55ff55PAID|r" or "|cffff5555NOT PAID|r")
         row.ready:SetText(self:IsReady(wager,name,same) and "|cff55ff55READY|r" or (not self:HasPredictions(wager,name,same) and "|cffffcc55PICKS MISSING|r" or "|cffffcc55NOT READY|r"))
@@ -102,12 +107,23 @@ function Ready:Render(main,wager,visible,same,me,send)
             local score=(wager.rankScores or {})[name] or 0
             local winner=not wager.result.void and score==(wager.rankBest or 0) and score>0
             if wager.raidNight then row.ready:SetText(((wager.rankPayouts or {})[name] and (wager.rankPayouts or {})[name]>0 and "|cff55ff55" or "|cffffffff")..score.." correct|r")
-            else row.ready:SetText((winner and "|cff55ff55GEWINNER · " or "|cffffffff")..score.." Punkte|r") end
+            else row.ready:SetText((winner and "|cff55ff55Winner · " or "|cffffffff")..score.." points|r") end
         end
         row:Show()
     end
     self.content:SetHeight(math.max(1,#names*38))
-    main.frame:SetHeight(600+math.max(0,#names*38-72))
+    self.scroll:ClearAllPoints()
+    if wager.result then
+        local height=math.min(288,math.max(38,#names*38))
+        local frameWidth=main.frame.GetWidth and main.frame:GetWidth() or 520
+        main.frame:SetHeight(600)
+        self.scroll:SetPoint("TOPLEFT",main.frame,"TOPLEFT",28,-math.max(180,(600-height)/2-10));self.scroll:SetSize(frameWidth-56,height)
+        self.content:SetWidth(frameWidth-56)
+    else
+        self.scroll:SetPoint("TOPLEFT",28,-484);self.scroll:SetPoint("BOTTOMRIGHT",-28,44)
+        self.content:SetWidth((main.frame.GetWidth and main.frame:GetWidth() or 520)-56)
+        main.frame:SetHeight(600+math.max(0,#names*38-72))
+    end
     local involved=false; for _,name in ipairs(names) do if same(name,me) then involved=true end end
     if involved and not same(wager.host,me) and not wager.locked and wager.awaitingStart ~= false and not wager.result then
         self.toggle:SetText(self:IsReady(wager,me,same) and "Not Ready" or "Ready")

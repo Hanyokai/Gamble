@@ -1130,6 +1130,7 @@ function DON:GetRunningCard()
     return {
         id = "DON:" .. session.id, mode = "DOUBLE_OR_NOTHING", don = true, minimum=session.stake, createdAt = session.createdAt or tonumber(tostring(session.id):match("^(%d+)")),
         participantCount = PlayerCount(),
+        result = session.status=="PAYOUT" and {name=session.winner} or nil,
         context = StatusText(session.status) .. " · Round " .. tostring(session.round or 0) .. "/" .. tostring(session.maxRounds or 5) .. " · " .. PlayerCount() .. " players",
         summary = "Stake: " .. Money(session.stake) .. "    Pot: " .. Money(Pot()) .. (me and ("    " .. (me.active and "ACTIVE" or "OUT")) or "    not joined"),
     }

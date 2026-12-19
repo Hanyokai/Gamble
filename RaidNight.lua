@@ -30,7 +30,7 @@ function GambleRaidNight:Score(a,invalid)
     local scores,payouts,refunds,best,bank={},{},{},0,0
     local count=#(a.bosses or {})
     if count==0 then return scores,payouts,0,0,refunds end
-    local places=(a.raidGame=="DEATH" or a.raidGame=="LOOT") and 1 or a.raidPlaces or 3
+    local places=(a.raidGame=="DEATH" or a.raidGame=="LOOT") and 1 or a.rankPlaces or a.raidPlaces or a.rankTop or 3
     for _,bet in ipairs(players) do scores[bet.bettor]=0;payouts[bet.bettor]=0;refunds[bet.bettor]=0 end
     for index=1,count do
         local pool,contributions=0,{}
