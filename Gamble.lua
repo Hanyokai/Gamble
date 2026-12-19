@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.11"
+local ADDON_VERSION = "0.23.13"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1674,6 +1674,22 @@ function Gamble:SendRankBossList(a)
     Send("RANK_LIST_END",a.id,a.rankListRevision,signature)
     self:BroadcastBossSyncStatus(a)
 end
+function Gamble:IsBossUnavailable(a,boss)
+    if not a or not boss then return false end
+    if IsBossDefeated(a.instanceName,boss.name,boss.encounterID) then return true end
+    local reset=(state.bossResetTimes or {})[ResolveInstanceDataName(a.instanceName or "")] or 0
+    local current,seen=a,{}
+    while current and not seen[current.id] do
+        seen[current.id]=true
+        if reset==0 or (tonumber(current.createdAt) or 0)>reset then
+            for i,old in ipairs(current.bosses or {}) do
+                if old.name==boss.name and (current.seriesResults or {})[i] and current.seriesResults[i].name~="Not scored" then return true end
+            end
+        end
+        current=current.rematchOf and FindWager(current.rematchOf)
+    end
+    return false
+end
 function Gamble:StageBossPreview(a,boss)
     a.pendingBossChoice=boss.name~=a.bossName and boss or nil
     a.rankManualSyncNeeded=a.pendingBossChoice~=nil
@@ -1685,7 +1701,8 @@ function Gamble:DiscardBossPreview(a)
 end
 function Gamble:CommitBossPreview(a)
     if not a or not SamePlayer(a.host,PlayerName()) or a.result or a.currentSeriesBoss or a.rankPendingEncounter or a.raidPendingLootIndex or (GambleDamageBets and GambleDamageBets.jobs and GambleDamageBets.jobs[a.id]) then return false end
-    if a.locked and not a.raidNight then return false end
+    local scoredSeries=a.mode=="BOSS_DAMAGE_SERIES" and not a.rankSingleBoss and next(a.rankResults or {})~=nil
+    if a.locked and not a.raidNight and not scoredSeries then return false end
     if a.pendingSeriesBosses then
         local pending=a.pendingSeriesBosses;a.pendingSeriesBosses=nil
         local bosses={};for _,boss in ipairs(a.bosses) do bosses[#bosses+1]=boss end
@@ -1693,7 +1710,8 @@ function Gamble:CommitBossPreview(a)
         state.seriesPicks=GambleDamageBets:ReplaceBossList(a,bosses,state.seriesPicks)
         for _,bet in pairs(a.bets) do bet.picks=GambleDamageBets:PreparePicks(a,bet.picks) end
         state.seriesPicks=GambleDamageBets:PreparePicks(a,state.seriesPicks)
-        a.awaitingStart=true;a.readyStatus={};a.rankManualSyncNeeded=nil
+        GambleDamageBets:DismissFinish(a)
+        a.awaitingStart=true;a.locked=false;a.readyStatus={};a.rankManualSyncNeeded=nil;a.rankEndBossKilled=nil
         Send("RANK_RECONFIGURE",a.id,(a.rankListRevision or 0)+1)
         self:SendRankBossList(a);AnnounceWager(a);SaveSession();self:Refresh();return true
     end
@@ -1763,6 +1781,8 @@ function Gamble:RecordBossDamage(a,index,ranking,failureReason)
     a.currentSeriesBoss=nil
     a.rankResults=a.rankResults or {}; if a.rankResults[index] then return end
     a.rankResults[index]=ranking; a.seriesResults[index]={name=failureReason and "Not scored" or "Scored",nobody=true}
+    local scoredBoss=a.bosses[index]
+    if not failureReason and scoredBoss then MarkBossDefeated(a.instanceName,scoredBoss.name,scoredBoss.encounterID) end
     if failureReason then
         a.rankMeasurementFailed=failureReason
         Print("Boss damage detail: "..failureReason)
@@ -2555,6 +2575,7 @@ function Gamble:ResetDamageRoundChoices(a)
 end
 function Gamble:ChooseDamageContinuation(a,boss)
     if not a or a.mode~="BOSS_DAMAGE_SERIES" or a.raidNight or not a.result or not SamePlayer(a.host,PlayerName()) or not boss then return end
+    if self:IsBossUnavailable(a,boss) then Print("This boss is already defeated. Select a remaining boss.");return end
     StaticPopupDialogs.GAMBLE_DAMAGE_CONTINUE={
         text="Next boss: %s\nStake per player: %s\nCarry unpaid refunds, or ask everyone to pay again?\nPrevious winnings remain payable. Only available refund credit can be carried.",
         button1="Carry refunds",button2="Pay again",button3="Cancel",
@@ -3622,6 +3643,7 @@ function Gamble:RequestRaidTopUp(a)
 end
 function Gamble:ToggleSeriesBoss(name,included,commit)
     local a=state.active
+    if a and included then for _,boss in ipairs(a.rankBossPool or {}) do if boss.name==name and self:IsBossUnavailable(a,boss) then self:Refresh();return end end end
     if a and a.mode=="BOSS_DAMAGE_SERIES" and not a.rankSingleBoss and not a.raidNight and a.awaitingStart==false and SamePlayer(a.host,PlayerName()) and not a.result then
         for _,boss in ipairs(a.bosses) do if boss.name==name then self:Refresh();return end end
         a.pendingSeriesBosses=a.pendingSeriesBosses or {};a.pendingSeriesBosses[name]=included or nil
@@ -3693,8 +3715,7 @@ function Gamble:RefreshLMSBossPicker()
     local bosses=BOSS_FALLBACKS[ResolveInstanceDataName(instance or "")] or (damageBoss and a and a.rankBossPool) or state.bosses
     local list={}
     for _,boss in ipairs(bosses) do
-        local down=damageBoss and a and a.result and IsBossDefeated(instance,boss.name,boss.encounterID)
-        if damageBoss and a and a.result then for i,old in ipairs(a.bosses or {}) do if old.name==boss.name and (a.seriesResults or {})[i] and a.seriesResults[i].name~="Not scored" then down=true end end end
+        local down=damageBoss and a and self:IsBossUnavailable(a,boss)
         if IsBossListEntry(instance,boss.name) and not down then list[#list+1]=boss end
     end
     bosses=list
@@ -3708,7 +3729,7 @@ function Gamble:RefreshLMSBossPicker()
         self.bossSyncStatus:ClearAllPoints();self.bossSyncStatus:SetPoint("BOTTOMLEFT",18,rematch and 52 or 16);self.bossSyncStatus:SetPoint("BOTTOMRIGHT",-18,rematch and 52 or 16)
         self.activeBossCount:SetText("Active bosses: "..((a.bossName and a.bossName~="") and 1 or 0));self.activeBossCount:Show()
         self.rankSyncButton:SetText("Sync Boss")
-        self.rankSyncButton:SetShown(canEdit and not a.setupPending or false);self.rankSyncButton:SetEnabled(a.rankManualSyncNeeded and true or false)
+        self.rankSyncButton:SetShown(canEdit and not a.setupPending and a.rankManualSyncNeeded and true or false);self.rankSyncButton:SetEnabled(a.rankManualSyncNeeded and true or false)
         local synced,total
         if SamePlayer(a.host,PlayerName()) then synced,total=self:BossSyncCounts(a)
         elseif a.rankSyncCounts then synced,total=a.rankSyncCounts.synced,a.rankSyncCounts.total end
@@ -3822,12 +3843,18 @@ function Gamble:RefreshSeriesPopup()
             self.bossSyncStatus:SetText(synced and ((synced==total and "|cff55ff55" or "|cffffcc55").."Clients synced: "..synced.."/"..total..(synced==total and " - All synced|r" or " - Waiting|r")) or "Clients synced: waiting for host")
         end
     end
-    local hostSelect=a and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and SamePlayer(a.host,PlayerName()) and not a.result and ((a.awaitingStart~=false and not a.locked) or ((a.raidNight or a.mode=="BOSS_DAMAGE_SERIES") and not a.currentSeriesBoss and not a.rankPendingEncounter and not a.raidPendingLootIndex and (not a.locked or a.raidNight)))
+    local scoredSeries=a and a.mode=="BOSS_DAMAGE_SERIES" and not a.rankSingleBoss and next(a.rankResults or {})~=nil
+    local hostSelect=a and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and SamePlayer(a.host,PlayerName()) and not a.result and ((a.awaitingStart~=false and not a.locked) or ((a.raidNight or a.mode=="BOSS_DAMAGE_SERIES") and not a.currentSeriesBoss and not a.rankPendingEncounter and not a.raidPendingLootIndex and (not a.locked or a.raidNight or scoredSeries)))
     local activeIndices={}
     for i,boss in ipairs(bosses or {}) do activeIndices[boss.name]=i end
     if hostSelect then
         if not a.rankBossPool then a.rankBossPool={};for i,boss in ipairs(bosses) do a.rankBossPool[i]=boss end end
         bosses=a.rankBossPool
+    end
+    if a and hostSelect then
+        local available={}
+        for _,boss in ipairs(bosses or {}) do if activeIndices[boss.name] or not self:IsBossUnavailable(a,boss) then available[#available+1]=boss end end
+        bosses=available
     end
     local showResults=state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and state.active.result
     local rowHeight=showResults and 58 or 40
@@ -3867,6 +3894,7 @@ function Gamble:RefreshSeriesPopup()
         row.include:SetEnabled(not (a and a.raidNight and not a.setupPending and bossIndex) and true or false)
         local pick = bossIndex and state.seriesPicks[bossIndex]
         local down = bossIndex and state.active and state.active.seriesResults[bossIndex]
+        if down then row.include:Disable() end
         local running = bossIndex and state.active and state.active.currentSeriesBoss == bossIndex
         local locked = down or running
         row.bossIndex, row.locked = bossIndex, locked and true or false
@@ -4381,7 +4409,7 @@ function Gamble:Refresh()
     if lmsPicker then self:RefreshLMSBossPicker() end
     self.previousBossButton:SetShown(seriesEditing); self.nextBossButton:SetShown(seriesEditing)
     if self.seriesNavigationBackground then self.seriesNavigationBackground:SetShown(seriesEditing) end
-    if self.rankSyncButton and not lmsPicker then self.rankSyncButton:SetShown(a and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and SamePlayer(a.host,PlayerName()) and not a.setupPending and not a.result and ((a.awaitingStart~=false and not a.locked) or a.pendingRaidBosses or a.pendingSeriesBosses) or false) end
+    if self.rankSyncButton and not lmsPicker then self.rankSyncButton:SetShown(a and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and SamePlayer(a.host,PlayerName()) and a.rankManualSyncNeeded and not a.setupPending and not a.result and ((a.awaitingStart~=false and not a.locked) or a.pendingRaidBosses or a.pendingSeriesBosses) or false) end
     if seriesEditing then
         if state.seriesStep > 1 then self.previousBossButton:Enable() else self.previousBossButton:Disable() end
         if state.seriesStep < #seriesBosses then self.nextBossButton:Enable() else self.nextBossButton:Disable() end
@@ -5530,7 +5558,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         if not a or (not GambleDamageBets:IsMode(a.mode) and not a.raidNight) or not SamePlayer(sender,a.host) or a.result then return end
         if SamePlayer(PlayerName(),a.host) then return end
         if command=="RANK_RECONFIGURE" then
-            if tonumber(p[3]) and tonumber(p[3])>(a.rankListRevision or 0) and not a.currentSeriesBoss and not a.rankPendingEncounter then a.awaitingStart=true end
+            if tonumber(p[3]) and tonumber(p[3])>(a.rankListRevision or 0) and not a.currentSeriesBoss and not a.rankPendingEncounter then a.awaitingStart=true;a.locked=false;a.rankAwaitingFinish=nil;a.rankEndBossKilled=nil end
         elseif command=="RANK_SYNC_STATUS" then
             if tonumber(p[3])==a.rankListRevision and p[4]==a.rankListSignature then
                 local synced,total=tonumber(p[5]),tonumber(p[6])
@@ -5611,6 +5639,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             if a.mode=="BOSS_DAMAGE_SERIES" then
                 local failed=p[4] and p[4]~=""
                 a.seriesResults[index]={name=failed and "Not scored" or "Scored",nobody=true}; a.currentSeriesBoss=nil
+                if not failed then local boss=a.bosses[index];MarkBossDefeated(a.instanceName,boss.name,boss.encounterID) end
                 if failed then a.rankMeasurementFailed=p[4] end
             end
             if GambleDamageBets.bossPick and GambleDamageBets.bossPick.wager==a and GambleDamageBets.bossPick.index==index and GambleDamageBets.bossPickFrame then GambleDamageBets.bossPickFrame:Hide() end
