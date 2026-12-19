@@ -36,6 +36,7 @@ function GambleRaidNight:Score(a,invalid)
         local pool,contributions=0,{}
         for _,bet in ipairs(players) do
             local amount=math.floor(bet.stake/count)+(index<=bet.stake%count and 1 or 0)
+            if a.raidExpanded then amount=math.min(a.raidPerBoss,math.max(0,bet.stake-(index-1)*a.raidPerBoss)) end
             contributions[bet.bettor]=amount;pool=pool+amount
         end
         local ranking=(a.rankResults or {})[index]

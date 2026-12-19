@@ -25,8 +25,11 @@ function T:Unrated(game,mode)
     game.hadTestBots=true
     if GambleRating then GambleRating:Exclude(game.id,mode or game.mode,game.host) end
 end
-function T:IsWager(id) return self.ids[id]==true end
-function T:Register(id) self.ids[id]=true end
+function T:IsWager(id) return self.ids[id]==true or (GambleDB and GambleDB.localTestWagerIDs and GambleDB.localTestWagerIDs[id]==true) or tostring(id or ''):find('GAMBLE-LOCAL-TEST-',1,true)==1 end
+function T:Register(id)
+    self.ids[id]=true
+    GambleDB=GambleDB or {};GambleDB.localTestWagerIDs=GambleDB.localTestWagerIDs or {};GambleDB.localTestWagerIDs[id]=true
+end
 function T:GuardBank()
     local bank=GambleBankSecurity
     if not bank or self.bankGuarded then return end

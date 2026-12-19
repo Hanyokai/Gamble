@@ -387,7 +387,7 @@ function R:ShowInvitation()
 end
 function R:GetRunningCard()
     if not game or game.status=="CLOSED" then return end
-    return {id=game.id,rps=true,mode="ROCK_PAPER_SCISSORS",host=game.host,createdAt=game.createdAt or 0,minimum=game.stake,locked=game.status~="LOBBY",title="Rock Paper Scissors",context=game.status.." · Best of "..game.bestOf,result=game.status=="DONE" and {name=game.winner} or nil}
+    return {id=game.id,rps=true,mode="ROCK_PAPER_SCISSORS",host=game.host,createdAt=game.createdAt or 0,minimum=game.stake,pool=pot(),locked=game.status~="LOBBY",title="Rock Paper Scissors",context=game.status.." · Best of "..game.bestOf,result=game.status=="DONE" and {name=game.winner} or nil}
 end
 local function text(parent,label,x,y)
     local f=parent:CreateFontString(nil,"OVERLAY","GameFontHighlight"); f:SetPoint("TOPLEFT",x,y); f:SetText(label); return f
