@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.08"
+local ADDON_VERSION = "0.23.09"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2470,6 +2470,7 @@ function Gamble:CanRematch(a)
     return a and SamePlayer(a.host,PlayerName()) and a.result and not a.result.cancelled and not a.result.ambiguous and (a.result.noWinningBet or #WinnerEntries(a)==0)
 end
 function Gamble:CarryRematchStakes(source,target)
+    if target.rematchPayAgain then return false end
     if not SamePlayer(source.host,PlayerName()) or (state.tradeContext and state.tradeContext.direction=="payout" and not state.tradeContext.settled) then return end
     if GambleBankSecurity and not source.testMode then GambleBankSecurity:SyncFromRuntime(state.wagers,state.payments,PlayerName()) end
     local changed=false
@@ -2498,12 +2499,23 @@ function Gamble:CarryRematchStakes(source,target)
     end
     return changed
 end
-function Gamble:RematchWager(a,nextBoss)
+function Gamble:ChooseDamageContinuation(a,boss)
+    if not a or a.mode~="BOSS_DAMAGE_SERIES" or a.raidNight or not a.result or not SamePlayer(a.host,PlayerName()) or not boss then return end
+    StaticPopupDialogs.GAMBLE_DAMAGE_CONTINUE={
+        text="Next boss: %s\nStake per player: %s\nCarry unpaid refunds, or ask everyone to pay again?\nPrevious winnings remain payable. Only available refund credit can be carried.",
+        button1="Carry refunds",button2="Pay again",button3="Cancel",
+        OnAccept=function(_,data) if data and data.wager.result then Gamble:RematchWager(data.wager,data.boss,false) end end,
+        OnCancel=function(_,data,reason) if reason=="clicked" and data and data.wager.result then Gamble:RematchWager(data.wager,data.boss,true) end end,
+        timeout=0,whileDead=true,hideOnEscape=true,preferredIndex=3,
+    }
+    StaticPopup_Show("GAMBLE_DAMAGE_CONTINUE",boss.name,Money(a.minimum),{wager=a,boss=boss})
+end
+function Gamble:RematchWager(a,nextBoss,payAgain)
     local nextRound=nextBoss and a and SamePlayer(a.host,PlayerName()) and (a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING" or a.mode=="BOSS_DAMAGE_SERIES") and a.result and not a.result.cancelled and not a.result.ambiguous
     if not nextRound and not self:CanRematch(a) then return end
     local existing=a.rematchID and FindWager(a.rematchID)
     if existing then
-        self:CarryRematchStakes(a,existing)
+        if not existing.rematchPayAgain then self:CarryRematchStakes(a,existing) end
         if nextRound and not existing.locked and not existing.result then
             if existing.mode=="BOSS_DAMAGE_SERIES" then self:SelectDamageBoss(existing,nextBoss);self:ShowWagerDetails(existing);return existing end
             existing.bossName=nextBoss.name;existing.bossEncounterID=nextBoss.encounterID;existing.context="Selected boss: "..nextBoss.name
@@ -2527,6 +2539,7 @@ function Gamble:RematchWager(a,nextBoss)
     local nextWager=state.active
     for _,key in ipairs({"snapshot","bosses","lootItems","instanceName","damageDuration","rankBossPool","rankBossExcluded","rankSingleBoss","raidNight","raidGame","raidLootItems","raidPerBoss","raidPlaces","raidBankPercent","testPlayers","testMode","hadTestBots"}) do nextWager[key]=copy(a[key]) end
     nextWager.rematchParticipants=copy(a.bets);nextWager.rematchOf=a.id
+    nextWager.rematchPayAgain=payAgain and true or nil
     nextWager.rematchNoWinner=self:CanRematch(a) and true or false
     if nextRound then nextWager.bossName=nextBoss.name;nextWager.bossEncounterID=nextBoss.encounterID;nextWager.context="Selected boss: "..nextBoss.name;nextWager.rankManualSyncNeeded=true end
     if nextRound and nextWager.mode=="BOSS_DAMAGE_SERIES" then nextWager.rankSingleBoss=true;nextWager.bosses={copy(nextBoss)} end
@@ -2536,10 +2549,15 @@ function Gamble:RematchWager(a,nextBoss)
         SetPaymentStatus(nextWager,bet.bettor,SamePlayer(bet.bettor,a.host) and "PAID" or "PENDING")
         if a.testMode then nextWager.bets[bet.bettor]=copy(bet);SetPaymentStatus(nextWager,bet.bettor,"PAID") end
     end
-    self:CarryRematchStakes(a,nextWager)
+    if not payAgain then self:CarryRematchStakes(a,nextWager) end
+    if nextRound and nextWager.mode=="BOSS_DAMAGE_SERIES" then
+        for _,list in ipairs({nextWager.bets,nextWager.rematchParticipants}) do
+            for _,bet in pairs(list) do if bet.picks then bet.picks={bet.picks[1]} end end
+        end
+    end
     a.rematchID=id
     AnnounceWager(nextWager);SaveSession();self:ShowWagerDetails(nextWager)
-    Print("Next round opened. Unpaid refunds were carried over as paid stakes; already returned gold must be paid again.")
+    Print(payAgain and "Next round opened. All participants must pay the same stake again. Previous payouts and refunds remain payable." or "Next round opened. Unpaid refunds were carried over as paid stakes; players without refund credit must pay again.")
     return nextWager
 end
 
@@ -3592,7 +3610,11 @@ function Gamble:RefreshLMSBossPicker()
     local instance=a and a.instanceName or BettingCreationInstanceName()
     local bosses=BOSS_FALLBACKS[ResolveInstanceDataName(instance or "")] or (damageBoss and a and a.rankBossPool) or state.bosses
     local list={}
-    for _,boss in ipairs(bosses) do if IsBossListEntry(instance,boss.name) then list[#list+1]=boss end end
+    for _,boss in ipairs(bosses) do
+        local down=damageBoss and a and a.result and IsBossDefeated(instance,boss.name,boss.encounterID)
+        if damageBoss and a and a.result then for i,old in ipairs(a.bosses or {}) do if old.name==boss.name and (a.seriesResults or {})[i] and a.seriesResults[i].name~="Not scored" then down=true end end end
+        if IsBossListEntry(instance,boss.name) and not down then list[#list+1]=boss end
+    end
     bosses=list
     local canEdit=not a or (SamePlayer(a.host,PlayerName()) and (PrePullChoiceEditable(a) or (damageBoss and not a.locked and not a.result)))
     local canNext=a and SamePlayer(a.host,PlayerName()) and a.result and not a.result.cancelled and not a.result.ambiguous
@@ -3653,7 +3675,10 @@ function Gamble:RefreshLMSBossPicker()
             row.check=CreateFrame("CheckButton",nil,row,"UICheckButtonTemplate");row.check:SetSize(22,22);row.check:SetPoint("RIGHT",-2,0)
             local function choose()
                 local wager=state.active
-                if wager and wager.result and SamePlayer(wager.host,PlayerName()) then Gamble:RematchWager(wager,row.boss);return end
+                if wager and wager.result and SamePlayer(wager.host,PlayerName()) then
+                    if wager.mode=="BOSS_DAMAGE_SERIES" then Gamble:ChooseDamageContinuation(wager,row.boss) else Gamble:RematchWager(wager,row.boss) end
+                    return
+                end
                 if wager and wager.mode=="BOSS_DAMAGE_SERIES" then Gamble:SelectDamageBoss(wager,row.boss);return end
                 if wager and (not SamePlayer(wager.host,PlayerName()) or not PrePullChoiceEditable(wager)) then return end
                 state.selectedBoss=row.boss
@@ -3689,7 +3714,7 @@ end
 function Gamble:RefreshSeriesPopup()
     if self.frame and not self.frame:IsShown() then if self.seriesPopup then self.seriesPopup:Hide() end;return end
     local mode=state.active and state.active.mode or state.selectedType
-    if mode=="LAST_MAN_STANDING" or mode=="NEXT_BOSS" or (mode=="BOSS_DAMAGE_SERIES" and state.active and state.active.rankSingleBoss) then self:RefreshLMSBossPicker();return end
+    if mode=="LAST_MAN_STANDING" or mode=="NEXT_BOSS" or (mode=="BOSS_DAMAGE_SERIES" and state.active and (state.active.rankSingleBoss or (state.active.result and not state.active.raidNight))) then self:RefreshLMSBossPicker();return end
     for _,row in ipairs(self.lmsBossRows or {}) do row:Hide() end
     self.seriesPopup.TitleText:SetText("Gamble - Boss Picks")
     if not self.seriesPopup or not self.seriesPopup:IsShown() then return end
@@ -4262,7 +4287,7 @@ function Gamble:Refresh()
     local seriesBosses = a and IsBossSeries(a.mode) and a.bosses or state.bosses
     self:RefreshSeriesSummary(seriesEditing or (a and a.mode=="BOSS_DAMAGE_SERIES" and a.result and not a.result.cancelled), seriesBosses)
     local pickerMode=a and a.mode or state.selectedType
-    local lmsPicker=pickerMode=="LAST_MAN_STANDING" or pickerMode=="NEXT_BOSS" or (pickerMode=="BOSS_DAMAGE_SERIES" and a and a.rankSingleBoss)
+    local lmsPicker=pickerMode=="LAST_MAN_STANDING" or pickerMode=="NEXT_BOSS" or (pickerMode=="BOSS_DAMAGE_SERIES" and a and (a.rankSingleBoss or (a.result and not a.raidNight)))
     if lmsPicker then self:RefreshLMSBossPicker() end
     self.previousBossButton:SetShown(seriesEditing); self.nextBossButton:SetShown(seriesEditing)
     if self.seriesNavigationBackground then self.seriesNavigationBackground:SetShown(seriesEditing) end
