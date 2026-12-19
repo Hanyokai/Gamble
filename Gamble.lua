@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.29"
+local ADDON_VERSION = "0.23.31"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -309,7 +309,7 @@ local function Send(...)
     local urgent=fields[1]=="OPEN" or fields[1]=="CONFIG" or fields[1]=="LOBBY_REQUEST" or fields[1]=="VERSION" or fields[1]=="VERSION_REPLY" or fields[1]=="PAYMENT_STATUS" or fields[1]=="JOIN" or fields[1]=="SERIES_JOIN_BEGIN"
     urgent=urgent or fields[1]=="RANK_PICK_REQUEST" or fields[1]=="RANK_PICK_CONFIRMED" or fields[1]=="RANK_PICK_REJECTED" or fields[1]=="RANK_LIST_BEGIN" or fields[1]=="RANK_LIST_ROW" or fields[1]=="RANK_LIST_END" or fields[1]=="BET_READY" or fields[1]=="BET_READY_STATE"
     urgent=urgent or fields[1]=="RANK_RECONFIGURE" or fields[1]=="RANK_LIST_ACK" or fields[1]=="FORCE_DELETE"
-    urgent=urgent or fields[1]=="RANK_SYNC_STATUS" or fields[1]=="RANK_LIST_REQUEST"
+    urgent=urgent or fields[1]=="RANK_SYNC_STATUS" or fields[1]=="RANK_LIST_REQUEST" or fields[1]=="RANK_LIST_SNAPSHOT"
     urgent=urgent or fields[1]=="REMATCH_PLAYER" or fields[1]=="REMATCH_PICK"
     urgent=urgent or fields[1]=="BOSS_SYNC" or fields[1]=="BOSS_SYNC_ACK" or fields[1]=="BOSS_SYNC_STATUS"
     urgent=urgent or fields[1]=="RAID_EXTEND" or fields[1]=="RAID_PICK_REQUEST" or fields[1]=="RAID_PICK_CONFIRMED" or fields[1]=="RAID_LOOT_LOCK" or fields[1]=="RAID_LOOT_ITEM" or fields[1]=="RAID_LOOT_DONE"
@@ -1714,10 +1714,43 @@ function Gamble:SendRankBossList(a)
         a.rankListRevision=(a.rankListRevision or 0)+1
         a.rankListSignature=signature;a.rankListAcks={};a.readyStatus={}
     end
+    local snapshot={"RANK_LIST_SNAPSHOT",a.id,a.rankListRevision,signature,a.rankTop or 3,#a.bosses}
+    for _,boss in ipairs(a.bosses) do
+        snapshot[#snapshot+1]=boss.name;snapshot[#snapshot+1]=boss.encounterID or ""
+        snapshot[#snapshot+1]=GambleData.IsRareBoss(boss) and 1 or 0;snapshot[#snapshot+1]=boss.npcID or ""
+    end
+    Send(unpack(snapshot))
     Send("RANK_LIST_BEGIN",a.id,#a.bosses,a.rankListRevision,signature,a.rankTop or 3)
     for i,boss in ipairs(a.bosses) do Send("RANK_LIST_ROW",a.id,i,boss.name,boss.encounterID or "",GambleData.IsRareBoss(boss) and 1 or 0,a.rankListRevision) end
     Send("RANK_LIST_END",a.id,a.rankListRevision,signature)
     self:BroadcastBossSyncStatus(a)
+end
+function Gamble:ApplyReceivedBossList(a,list)
+    if not list.revision or list.revision<(a.rankListRevision or 0) then a.rankSyncProblem="outdated revision";return false end
+    for i=1,list.count do if not list.rows[i] then a.rankSyncProblem="missing row "..i;return false end end
+    if self:BossListSignature(list.rows)~=list.signature then a.rankSyncProblem="list checksum mismatch";return false end
+    local repairing=not a.rankListSignature or #(a.bosses or {})==0
+    local changed=a.rankListSignature~=list.signature
+    if not repairing and changed and ((a.awaitingStart==false and not a.rankSingleBoss) or a.locked) then a.rankSyncProblem="running list cannot be replaced without reconfiguration";return false end
+    local hadSignature=a.rankListSignature~=nil
+    if list.top and list.top>=1 and list.top<=40 and list.top==floor(list.top) then a.rankTop=list.top end
+    if changed or repairing then
+        local remapped=GambleDamageBets:ReplaceBossList(a,list.rows,state.active==a and state.seriesPicks or nil)
+        if a.raidGame=="LOOT" and changed then a.raidLootItems=nil;self:PrepareRaidLoot(a) end
+        if state.active==a then state.seriesPicks=remapped;state.seriesStep=1;state.selectedGUID=nil;state.selectedName=nil end
+        if hadSignature and changed and a.rankSingleBoss then self:ResetDamageRoundChoices(a) end
+    end
+    a.rankIncomingBosses=nil;a.rankSyncProblem=nil
+    a.rankListRevision=list.revision;a.rankListSignature=list.signature
+    if a.rankSingleBoss and #list.rows==1 then
+        a.bossName=list.rows[1].name;a.bossEncounterID=list.rows[1].encounterID;a.context="Selected boss: "..a.bossName
+        if changed then a.awaitingStart=true end
+    end
+    Send("RANK_LIST_ACK",a.id,list.revision,list.signature)
+    if a.raidNight then self:RequestRaidTopUp(a) end
+    if hadSignature and changed then self:NotifyBossChoicesChanged(a,"RANK:"..list.revision..":"..list.signature) end
+    if a.rankSingleBoss then self:ShowNextRoundInvite(a) end
+    return true
 end
 function Gamble:RetryBossListSync()
     local now=GetTime()
@@ -5575,6 +5608,10 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
     if prefix ~= PREFIX then return end
     if channel ~= "PARTY" and channel ~= "RAID" and channel ~= "INSTANCE_CHAT" then return end
     local p = Split(message); local command = p[1]
+    if command=="RANK_LIST_SNAPSHOT" or command=="RANK_LIST_BEGIN" or command=="RANK_LIST_ROW" or command=="RANK_LIST_END" or command=="RANK_LIST_REQUEST" then
+        state.bossListReceived=state.bossListReceived or {}
+        state.bossListReceived[command]=(state.bossListReceived[command] or 0)+1
+    end
     if command=="RAID_EXTEND" then
         local a=FindWager(p[2]);local total,fee=tonumber(p[5]),tonumber(p[6])
         if not a or not a.raidNight or a.result or not SamePlayer(sender,a.host) or SamePlayer(sender,PlayerName()) or fee~=a.raidPerBoss then return end
@@ -5865,7 +5902,10 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         return
     elseif command:sub(1,5) == "RANK_" then
         local a=FindWager(p[2])
-        if not a or (not GambleDamageBets:IsMode(a.mode) and not a.raidNight) or not SamePlayer(sender,a.host) then return end
+        if not a then state.lastRankReject="wager not known: "..tostring(p[2]);return end
+        if (not GambleDamageBets:IsMode(a.mode) and not a.raidNight) or not SamePlayer(sender,a.host) then
+            state.lastRankReject="sender/mode rejected: "..tostring(sender).." / "..tostring(a.host).." / "..tostring(a.mode);return
+        end
         if a.result and command~="RANK_SCORE" and command~="RANK_END" then return end
         if SamePlayer(PlayerName(),a.host) then return end
         if command=="RANK_RECONFIGURE" then
@@ -5898,6 +5938,15 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
                 popup.status="Tipp nicht übernommen: Boss bereits gepullt oder Tipp ungültig."
                 GambleDamageBets:RenderBossPick()
             end
+        elseif command=="RANK_LIST_SNAPSHOT" and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) then
+            local count=tonumber(p[6]);if not count or count<1 or count>100 or count~=floor(count) or #p~=6+count*4 then return end
+            local list={count=count,revision=tonumber(p[3]),signature=p[4],top=tonumber(p[5]),rows={}}
+            for index=1,count do
+                local offset=7+(index-1)*4
+                if not p[offset] or p[offset]=="" then return end
+                list.rows[index]={name=p[offset],encounterID=tonumber(p[offset+1]),rare=p[offset+2]=="1",npcID=tonumber(p[offset+3])}
+            end
+            self:ApplyReceivedBossList(a,list)
         elseif command=="RANK_LIST_BEGIN" and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and (a.awaitingStart~=false or (a.rankSingleBoss and not a.locked) or not a.rankListSignature or #(a.bosses or {})==0) then
             local count=tonumber(p[3]); if not count or count<1 or count>100 then return end
             local revision=tonumber(p[4])
@@ -5910,29 +5959,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         elseif command=="RANK_LIST_END" and a.rankIncomingBosses then
             local list=a.rankIncomingBosses
             if tonumber(p[3])~=list.revision or p[4]~=list.signature then return end
-            for i=1,list.count do if not list.rows[i] then return end end
-            if self:BossListSignature(list.rows)~=list.signature then a.rankIncomingBosses=nil;return end
-            local repairing=not a.rankListSignature or #(a.bosses or {})==0
-            if not repairing and ((a.awaitingStart==false and not a.rankSingleBoss) or a.locked) then a.rankIncomingBosses=nil;return end
-            local hadSignature=a.rankListSignature~=nil
-            local changed=a.rankListSignature~=list.signature
-            local remapped=GambleDamageBets:ReplaceBossList(a,list.rows,state.active==a and state.seriesPicks or nil)
-            if a.raidGame=="LOOT" and changed then a.raidLootItems=nil;self:PrepareRaidLoot(a) end
-            if state.active==a then
-                state.seriesPicks=remapped
-                if changed then state.seriesStep=1;state.selectedGUID=nil;state.selectedName=nil end
-            end
-            a.rankIncomingBosses=nil
-            a.rankListRevision=list.revision;a.rankListSignature=list.signature
-            if hadSignature and changed and a.rankSingleBoss then self:ResetDamageRoundChoices(a) end
-            if a.rankSingleBoss and #list.rows==1 then
-                a.bossName=list.rows[1].name;a.bossEncounterID=list.rows[1].encounterID;a.context="Selected boss: "..a.bossName
-                if changed then a.awaitingStart=true end
-            end
-            Send("RANK_LIST_ACK",a.id,list.revision,list.signature)
-            if a.raidNight then self:RequestRaidTopUp(a) end
-            if hadSignature and changed then self:NotifyBossChoicesChanged(a,"RANK:"..list.revision..":"..list.signature) end
-            if a.rankSingleBoss then self:ShowNextRoundInvite(a) end
+            self:ApplyReceivedBossList(a,list)
         elseif command=="RANK_LOCK" and a.mode=="BOSS_DAMAGE_SERIES" then
             local index=tonumber(p[3]); if not index or not a.bosses[index] then return end
             a.locked=true; a.currentSeriesBoss=index; GambleDamageBets:LockBossPick(a,index)
@@ -6795,9 +6822,24 @@ SlashCmdList.GAMBLE = function(input)
         local channel = Channel()
         local peerCount = 0
         for player in pairs(state.knownVersions) do if not SamePlayer(player, PlayerName()) then peerCount = peerCount + 1 end end
-        Print("Communication: Channel=" .. tostring(channel or "none") .. ", Prefix=" .. (state.prefixRegistered and "registered" or "NOT registered") .. ", detected clients=" .. peerCount .. ".")
+        Print("Communication: Version="..ADDON_VERSION..", Channel=" .. tostring(channel or "none") .. ", Prefix=" .. (state.prefixRegistered and "registered" or "NOT registered") .. ", detected clients=" .. peerCount .. ".")
         if state.prefixRegisterError then Print("Prefix error: " .. state.prefixRegisterError) end
         if state.lastCommError then Print("Last send error: " .. state.lastCommError) end
+        local a=state.active
+        if not a or a.mode~="BOSS_DAMAGE_SERIES" then
+            a=nil
+            for _,wager in ipairs(state.wagers) do
+                if wager.mode=="BOSS_DAMAGE_SERIES" and not wager.result and (not a or WagerStartedAt(wager)>WagerStartedAt(a)) then a=wager end
+            end
+        end
+        if a and a.mode=="BOSS_DAMAGE_SERIES" then
+            local incoming=a.rankIncomingBosses;local rows=0
+            for _ in pairs(incoming and incoming.rows or {}) do rows=rows+1 end
+            Print("Boss sync: host="..tostring(a.host)..", bosses="..#(a.bosses or {})..", revision="..tostring(a.rankListRevision)..", received rows="..rows.."/"..tostring(incoming and incoming.count or 0)..", state="..tostring(a.rankSyncProblem or "waiting/verified")..".")
+        end
+        local counts=state.bossListReceived or {}
+        Print("Boss messages: snapshot="..(counts.RANK_LIST_SNAPSHOT or 0)..", begin="..(counts.RANK_LIST_BEGIN or 0)..", rows="..(counts.RANK_LIST_ROW or 0)..", end="..(counts.RANK_LIST_END or 0)..", requests="..(counts.RANK_LIST_REQUEST or 0)..".")
+        if state.lastRankReject then Print("Last rank rejection: "..state.lastRankReject) end
         if channel then Send("PING", ADDON_VERSION); Print("Test message sent. The other client should turn green within a few seconds.")
         else Print("No group detected; unable to send a test message.") end
     elseif command:match("^minimap") then
