@@ -379,6 +379,31 @@ function B:Cleanup(main)
     end
     if self.promptedWager and not live(self.promptedWager.id) then self:DismissFinish(self.promptedWager) end
 end
+function B:ReconcileEncounter(main,job,killID,killName)
+    if job.finished or job.wager.result then return end
+    local killed=killID and (killID==job.encounterID or self:BossTargetIndex({bosses={{name=job.name,aliases=job.aliases}}},killName)==1)
+    if not killed then
+        for _,unit in ipairs({"target","focus","boss1","boss2","boss3","boss4","boss5"}) do
+            local ok,dead,name=pcall(function() return UnitIsDeadOrGhost(unit),UnitName(unit) end)
+            if ok and TargetReadable(dead) and dead and TargetReadable(name) and type(name)=="string"
+                and self:BossTargetIndex({bosses={{name=job.name,aliases=job.aliases}}},name)==1 then killed=true;break end
+        end
+    end
+    if killed then
+        job.finished=true;job.endedAt=GetTime();job.deadline=GetTime()+45
+        main:SaveRankState()
+        return
+    end
+    -- A missing encounter-end event must not leave the wager locked forever.
+    -- Without kill evidence treat it as an interrupted attempt, never as a kill.
+    if GambleDamageRace:InCombat() then job.outOfCombatSince=nil;return end
+    job.outOfCombatSince=job.outOfCombatSince or GetTime()
+    if GetTime()-job.outOfCombatSince<10 then return end
+    local a=job.wager
+    self.jobs[a.id]=nil;a.rankPendingEncounter=nil;a.currentSeriesBoss=nil
+    main:SendRankMessage("RANK_WIPE",a.id,job.index)
+    main:SaveRankState();main:Refresh()
+end
 function B:Encounter(main,event,id,name,success)
     if not TargetReadable(id) or type(id)~="number" then return end
     if event=="ENCOUNTER_START" then
@@ -501,11 +526,18 @@ function B:SessionIDs()
 end
 local frame=CreateFrame("Frame")
 frame:RegisterEvent("ENCOUNTER_START"); frame:RegisterEvent("ENCOUNTER_END")
+frame:RegisterEvent("BOSS_KILL")
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("UNIT_TARGET"); frame:RegisterEvent("PLAYER_TARGET_CHANGED")
 frame:RegisterEvent("UNIT_FLAGS")
 pcall(frame.RegisterEvent,frame,"DAMAGE_METER_RESET")
 frame:SetScript("OnEvent",function(_,event,id,name,_,_,success)
+    if event=="BOSS_KILL" then
+        if B.main and TargetReadable(id) and type(id)=="number" and TargetReadable(name) then
+            for _,job in pairs(B.jobs) do B:ReconcileEncounter(B.main,job,id,name) end
+        end
+        return
+    end
     if event=="UNIT_TARGET" or event=="PLAYER_TARGET_CHANGED" or event=="UNIT_FLAGS" then
         if B.main then B:ScanBossTargets(B.main) end
         if B.debugBoss and event=="PLAYER_TARGET_CHANGED" then B:DebugBossTarget(B.main,event) end
@@ -540,6 +572,7 @@ frame:SetScript("OnUpdate",function(_,dt)
     if not B.main then return end
     maintenanceElapsed=maintenanceElapsed+.1
     for id,job in pairs(B.jobs) do
+        if not job.finished and maintenanceElapsed>=1 then B:ReconcileEncounter(B.main,job) end
         if job.wager.result then B.jobs[id]=nil
         elseif job.finished then
             if not GambleDamageRace:InCombat() then
