@@ -4,6 +4,7 @@ local C=GambleResultComparison
 local CreateFrame=GambleUIStyle and GambleUIStyle.CreateFrame or CreateFrame
 local function short(name) return tostring(name or 'Unknown'):match('^([^%-]+)') end
 local function betFor(a,name,same)
+    for _,bet in pairs(a.resultPredictions or {}) do if same(bet.bettor,name) then return bet end end
     for _,bet in pairs(a.bets or {}) do if same(bet.bettor,name) then return bet end end
 end
 function C:Prediction(a,bet,index)

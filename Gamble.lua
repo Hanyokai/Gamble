@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.45"
+local ADDON_VERSION = "0.23.46"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1513,10 +1513,22 @@ local function SendLobbyInventory()
     end
     Send("LOBBY_SYNC_END",token)
 end
+function Gamble:SendFinishedPredictions(a)
+    if not a or a.mode~="BOSS_DAMAGE_SERIES" or not a.result or not a.result.rankedDamage or not SamePlayer(a.host,PlayerName()) or a.testMode then return end
+    for _,bet in pairs(a.bets or {}) do
+        Send("RESULT_PICKS_BEGIN",a.id,bet.bettor,bet.stake or 0,#(a.bosses or {}))
+        for index=1,#(a.bosses or {}) do
+            local pick=(bet.picks or {})[index]
+            Send("RESULT_PICKS_ROW",a.id,bet.bettor,index,pick and pick.guid or "RANK_PENDING",pick and pick.name or "")
+        end
+        Send("RESULT_PICKS_END",a.id,bet.bettor)
+    end
+end
 local function AnnounceWager(a)
     if a and a.testMode then return end
     if a and a.result and a.result.cancelled and SamePlayer(a.host, PlayerName()) then Send("CANCEL_FINAL", a.id); return end
     if a and a.result and a.result.rankedDamage and SamePlayer(a.host,PlayerName()) then
+        Gamble:SendFinishedPredictions(a)
         if (a.rankResultRevision or 0)>0 then
             Send("RANK_RESULT_REPAIR_BEGIN",a.id,a.rankResultRevision)
             for index,ranking in pairs(a.rankResults or {}) do Gamble:SendDamageRanking(a,index,ranking,(a.raidUnscoredBosses or {})[index] and "Not scored" or nil) end
@@ -3851,9 +3863,10 @@ function Gamble:CloseResultComparison()
     if self.seriesPopup then self.seriesPopup:Hide() end
 end
 function Gamble:ToggleResultComparison(a,name)
-    if not a or not a.result or not GambleResultComparison then return end
+    if not a or not a.result or not GambleResultComparison or SamePlayer(name,PlayerName()) then return end
     if self.resultComparison and self.resultComparison.id==a.id and SamePlayer(self.resultComparison.player,name) then self:CloseResultComparison();return end
     self.resultComparison={id=a.id,player=name}
+    if a.result.rankedDamage and not SamePlayer(a.host,PlayerName()) then Send("RESULT_PICKS_REQUEST",a.id) end
     self:RenderResultComparison(a)
 end
 function Gamble:RenderResultComparison(a)
@@ -5960,7 +5973,37 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         local addressed = FindWager(p[2])
         if addressed then state.active = addressed end
     end
-    if command=="RANK_LIST_REQUEST" then
+    if command=="RESULT_PICKS_REQUEST" then
+        local a=FindWager(p[2])
+        if not a or not a.result or not a.result.rankedDamage or not SamePlayer(a.host,PlayerName()) or not IsInOurGroup(sender) then return end
+        a.resultHistoryRequests=a.resultHistoryRequests or {}
+        local key=CanonicalPlayerName(sender);local now=GetTime()
+        if a.resultHistoryRequests[key] and now-a.resultHistoryRequests[key]<2 then return end
+        a.resultHistoryRequests[key]=now
+        AnnounceWager(a);return
+    elseif command=="RESULT_PICKS_BEGIN" or command=="RESULT_PICKS_ROW" or command=="RESULT_PICKS_END" then
+        local a=FindWager(p[2])
+        if not a or a.mode~="BOSS_DAMAGE_SERIES" or not a.result or not a.result.rankedDamage or not SamePlayer(sender,a.host) or SamePlayer(a.host,PlayerName()) or not p[3] or p[3]=="" then return end
+        local key=CanonicalPlayerName(p[3])
+        a.resultHistoryIncoming=a.resultHistoryIncoming or {}
+        if command=="RESULT_PICKS_BEGIN" then
+            local stake,count=tonumber(p[4]),tonumber(p[5])
+            if not stake or stake<0 or not count or count<1 or count>100 or count~=#(a.bosses or {}) then return end
+            a.resultHistoryIncoming[key]={bettor=p[3],stake=stake,count=count,picks={}}
+        else
+            local incoming=a.resultHistoryIncoming[key];if not incoming then return end
+            if command=="RESULT_PICKS_ROW" then
+                local index=tonumber(p[4])
+                if index and index==floor(index) and index>=1 and index<=incoming.count and p[5] then incoming.picks[index]={guid=p[5],name=p[6]} end
+            else
+                for index=1,incoming.count do if not incoming.picks[index] then return end end
+                a.resultPredictions=a.resultPredictions or {};a.resultPredictions[key]=incoming;a.resultHistoryIncoming[key]=nil
+                SaveSession();self:Refresh()
+                if self.resultComparison and self.resultComparison.id==a.id then self:RenderResultComparison(a) end
+            end
+        end
+        return
+    elseif command=="RANK_LIST_REQUEST" then
         local a=FindWager(p[2])
         if not a or a.result or a.testMode or not SamePlayer(a.host,PlayerName()) or not IsInOurGroup(sender) or (a.mode~="BOSS_DAMAGE_SERIES" and not a.raidNight) then return end
         state.bossListReplies=state.bossListReplies or {}

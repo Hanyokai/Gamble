@@ -86,7 +86,7 @@ function Ready:Render(main,wager,visible,same,me,send)
         local row=self.rows[index]
         if not row then
             row=CreateFrame("Button",nil,self.content,"BackdropTemplate")
-            row:SetScript("OnClick",function(button) if button.wager and button.wager.result then main:ToggleResultComparison(button.wager,button.playerName) end end)
+            row:SetScript("OnClick",function(button) if button.wager and button.wager.result and not Ready.same(button.playerName,Ready.me) then main:ToggleResultComparison(button.wager,button.playerName) end end)
             row:EnableMouseWheel(true);row:SetScript("OnMouseWheel",self.scroll.gambleWheel)
             row:SetSize(450,36)
             row:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background-Dark",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=8})
