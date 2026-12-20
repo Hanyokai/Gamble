@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.33"
+local ADDON_VERSION = "0.23.34"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -425,7 +425,12 @@ local function BuildRoster()
     if state.active and state.active.testMode then
         for _,fake in ipairs(state.active.testPlayers or {}) do state.roster[#state.roster+1]=fake end
     end
-    table.sort(state.roster, function(a, b) return a.name < b.name end)
+    local roleOrder={DAMAGER=1,NONE=1,TANK=2,HEALER=3}
+    table.sort(state.roster, function(a,b)
+        local left,right=roleOrder[a.role] or 1,roleOrder[b.role] or 1
+        if left~=right then return left<right end
+        return a.name<b.name
+    end)
 end
 
 local function CurrentStake()
@@ -3490,6 +3495,7 @@ function Gamble:RefreshRoster()
         b:Show(); b.member = member; b.gambleRankPlace=nil
         if b.itemIcon then b.itemIcon:Hide() end
         b.text:ClearAllPoints(); b.meta:ClearAllPoints()
+        b.meta:Show()
         b.text:SetPoint("LEFT", 15, 6); b.text:SetPoint("RIGHT", -105, 6)
         b.meta:SetPoint("LEFT", 15, -8); b.meta:SetPoint("RIGHT", -105, -8); b.meta:SetJustifyH("LEFT")
         if optionMode then
@@ -3554,29 +3560,27 @@ function Gamble:RefreshRoster()
             b.gambleRankPlace=rankPlace
             if state.active and GambleDamageBets:IsMode(state.active.mode) then selected=rankPlace~=nil end
             local rankColor=rankPlace and GambleUIStyle:RankColor(rankPlace) or "|cff33ff33"
-            b.selection:SetText(rankPlace and (rankColor.."Rank "..rankPlace.."|r") or "|cff33ff33SELECTED|r")
+            b.selection:SetText(rankPlace and (rankColor..(playerGrid.columns>=5 and "#" or "Rank ")..rankPlace.."|r") or (playerGrid.columns>1 and "|cff33ff33✓|r" or "|cff33ff33SELECTED|r"))
             local r, g, bl = ClassColor(member.class); b.text:SetText(DisplayName(member.name)); b.text:SetTextColor(r, g, bl)
-            b.text:ClearAllPoints(); b.text:SetPoint("LEFT", 15, 0); b.text:SetPoint("RIGHT", b, "CENTER", -35, 0)
-            b.meta:ClearAllPoints(); b.meta:SetPoint("CENTER", b, "CENTER", 0, 0); b.meta:SetJustifyH("CENTER")
-            b.meta:SetText(member.online == false and "|cffff5555Offline|r" or "|cff55ff55Online|r")
+            if member.online==false then b.text:SetTextColor(.5,.5,.5) end
+            b.text:ClearAllPoints();b.text:SetPoint("LEFT",14,0);b.text:SetPoint("RIGHT",selected and -(playerGrid.columns>=5 and 26 or 80) or -8,0)
+            b.text:SetWordWrap(false)
+            b.meta:SetText("");b.meta:Hide()
             b.classBar:SetColorTexture(r, g, bl, 1); b.classBar:Show(); b.selection:SetShown(selected)
             b:SetBackdropColor(selected and .24 or .035, selected and .18 or .035, selected and .035 or .035, selected and .96 or .82)
             b:SetBackdropBorderColor(selected and 1 or .28, selected and .72 or .28, selected and .08 or .28, selected and 1 or .75)
             local unavailable = state.active and state.active.mode == "LAST_MAN_STANDING" and member.online == false
-            if unavailable then b.text:SetText(DisplayName(member.name) .. " |cff777777[offline]|r"); b:Disable() else b:Enable() end
+            if unavailable then b:Disable() else b:Enable() end
             b:SetScript("OnEnter", nil); b:SetScript("OnLeave", nil)
-            b.selection:ClearAllPoints();b.selection:SetPoint("RIGHT",-10,0)
+            b.selection:ClearAllPoints();b.selection:SetPoint("RIGHT",-6,0)
             if playerGrid.columns>1 then
-                b.text:ClearAllPoints();b.text:SetPoint("TOPLEFT",8,-5);b.text:SetPoint("TOPRIGHT",-5,-5);b.text:SetJustifyH("CENTER");b.text:SetWordWrap(false)
-                b.meta:ClearAllPoints();b.meta:SetPoint("BOTTOM",0,4)
-                b.selection:ClearAllPoints();b.selection:SetPoint("BOTTOM",0,4)
-                b.meta:SetShown(not selected)
+                b.text:SetJustifyH("CENTER")
                 b:SetScript("OnEnter",function(button)
                     GameTooltip:SetOwner(button,"ANCHOR_RIGHT");GameTooltip:SetText(button.member.name)
                     GameTooltip:AddLine(button.member.online==false and "Offline" or "Online",1,1,1);GameTooltip:Show()
                 end)
                 b:SetScript("OnLeave",function() GameTooltip:Hide() end)
-            else b.text:SetJustifyH("LEFT");b.meta:Show() end
+            else b.text:SetJustifyH("LEFT") end
         end
         b:SetScript("OnClick", function(button)
             local wager=state.active
