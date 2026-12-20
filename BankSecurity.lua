@@ -670,7 +670,7 @@ function Bank:RefreshBagBankDisplay()
     display:ClearAllPoints()
     display:SetPoint("TOPRIGHT", bag, "BOTTOMRIGHT", -8, 1)
     local bankGold = self:GetBankOwnedGold()
-    display.text:SetText("|cffffd45aGable Bank:|r " .. Money(bankGold))
+    display.text:SetText("|cffffd45aGypsy Gamble Bank:|r " .. Money(bankGold))
     display:SetShown(bag:IsShown() and bankGold > 0)
     return true
 end
