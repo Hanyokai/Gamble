@@ -496,7 +496,7 @@ end
 function B:FindRecoveryWager(main,name)
     local found
     for _,a in ipairs(main:GetDamageRaceWagers()) do
-        if a.mode=="BOSS_DAMAGE_SERIES" and not a.result and main:IsRankHost(a) and (not name or self:BossTargetIndex(a,name)) then
+        if a.mode=="BOSS_DAMAGE_SERIES" and not (a.result and a.result.cancelled) and main:IsRankHost(a) and (not name or self:BossTargetIndex(a,name)) then
             if found then return nil end
             found=a
         end
@@ -577,9 +577,9 @@ function B:RememberBossSessions(a,onlyBoss)
 end
 function B:RecoverBossResult(main,a,name,selectedID)
     local function report(text) if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("Gamble: "..text) end end
-    a=a or self:FindRecoveryWager(main,name)
-    if not a or a.mode~="BOSS_DAMAGE_SERIES" or a.result or not main:IsRankHost(a) then report("Open your running Boss Damage wager first.");return false end
-    if self.jobs[a.id] or a.currentSeriesBoss or a.rankPendingEncounter or GambleDamageRace:InCombat() then report("Wait until combat and the current evaluation have ended.");return false end
+    if not a or a.mode~="BOSS_DAMAGE_SERIES" or not main:IsRankHost(a) or not self:BossTargetIndex(a,name) then a=self:FindRecoveryWager(main,name) end
+    if not a or a.mode~="BOSS_DAMAGE_SERIES" or (a.result and (not a.result.rankedDamage or a.result.cancelled)) or not main:IsRankHost(a) then report("Open the intended Boss Damage wager details first (running or finished).");return false end
+    if self.jobs[a.id] or (not a.result and (a.currentSeriesBoss or a.rankPendingEncounter)) or GambleDamageRace:InCombat() then report("Wait until combat and the current evaluation have ended.");return false end
     local index=self:BossTargetIndex(a,name)
     if not index or (a.rankResults or {})[index] then report("That boss is not selected or has already been scored.");return false end
     local pullLocked=(a.rankBossLocks or {})[index]
@@ -600,9 +600,13 @@ function B:RecoverBossResult(main,a,name,selectedID)
     if not totals or not next(totals) then report(why or "The boss damage segment contains no readable participant damage.");return false end
     local ranking=self:Ranking(totals,self:Places(a))
     if not next(ranking) then report("The segment has no positive participant damage; no result was changed.");return false end
+    if a.result then
+        local corrected,why=main:CorrectFinishedRankResult(a,index,ranking)
+        if not corrected then report(why);return false end
+    else main:RecordBossDamage(a,index,ranking) end
     a.rankRecoveredSessions=a.rankRecoveredSessions or {};a.rankRecoveredSessions[index]=session
     if not pullLocked then a.rankRecoveryReviewed=a.rankRecoveryReviewed or {};a.rankRecoveryReviewed[index]=true end
-    main:RecordBossDamage(a,index,ranking)
+    main:SaveRankState()
     report("Recovered "..boss.name.." from damage segment "..session..". Existing predictions and deposits were retained.")
     return true
 end
@@ -630,7 +634,10 @@ frame:SetScript("OnEvent",function(_,event,id,name,_,_,success)
             if not B.main then return end
             for _,a in ipairs(B.main:GetDamageRaceWagers()) do
                 if a.mode=="BOSS_DAMAGE_SERIES" and a.rankPendingEncounter and not a.result and B.main:IsRankHost(a) then
-                    B.main:FinishRankDamage(a,true,"Boss damage measurement was interrupted by a reload. Stakes will be refunded.")
+                    if a.raidNight then
+                        a.currentSeriesBoss=nil;a.rankPendingEncounter=nil;B.jobs[a.id]=nil
+                        B.main:SendRankMessage("RANK_WIPE",a.id,0);B.main:SaveRankState();B.main:Refresh()
+                    else B.main:FinishRankDamage(a,true,"Boss damage measurement was interrupted by a reload. Stakes will be refunded.") end
                 end
             end
         end)
@@ -639,7 +646,7 @@ frame:SetScript("OnEvent",function(_,event,id,name,_,_,success)
     if event=="DAMAGE_METER_RESET" and B.main then
         for _,a in ipairs(B.main:GetDamageRaceWagers()) do
             if a.mode=="BOSS_DAMAGE_SERIES" and a.awaitingStart==false and not a.result and B.main:IsRankHost(a) then
-                B.main:FinishRankDamage(a,true,"Damage Meter was reset during Boss Damage Series.")
+                B.main:FinishRankDamage(a,not a.raidNight,"Damage Meter was reset during Boss Damage Series.")
             end
         end
         return

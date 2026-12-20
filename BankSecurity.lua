@@ -303,6 +303,52 @@ function Bank:ResolveWager(betID, obligations, bankRevenue, resultKey)
     return true
 end
 
+function Bank:CanAmendUnpaidResult(betID)
+    local state=self:GetState();local account=state.accounts[Safe(betID)]
+    if state.securityLock then return false,state.securityLock end
+    if not account then return true end
+    for _,bucket in ipairs({account.payouts or {},account.refunds or {}}) do
+        for _,item in pairs(bucket) do
+            if item.status=="COMPLETED" and (item.amount or 0)>0 then return false,"PAYMENT_ALREADY_COMPLETED" end
+        end
+    end
+    return true
+end
+function Bank:AmendUnpaidResult(betID,obligations,oldRevenue,newRevenue,resultKey,revision)
+    local allowed,reason=self:CanAmendUnpaidResult(betID);if not allowed then return false,reason end
+    local state=self:GetState();local account=state.accounts[Safe(betID)]
+    if not account or (account.state~="RESULT" and account.state~="PAYOUT" and account.state~="REFUND" and account.state~="SETTLED") then return self:ResolveWager(betID,obligations,newRevenue,resultKey) end
+    local prefix=Safe(betID)..":RESULT_CORRECTION:"..tostring(revision)
+    local delta=floor(tonumber(newRevenue) or 0)-floor(tonumber(oldRevenue) or 0)
+    local adjustment=prefix..":BANK"
+    if not state.knownTransactions[adjustment] and (state.freeBankReserve or 0)+delta<0 then return false,"INSUFFICIENT_BANK_RESERVE_FOR_CORRECTION" end
+    for _,item in ipairs(obligations or {}) do if not item.name or type(item.amount)~="number" or item.amount<0 or item.amount~=floor(item.amount) then return false,"INVALID_CORRECTED_OBLIGATION" end end
+    runtime.batch,runtime.batchStartSequence=true,state.sequence or 0
+    local function finish(ok,err)
+        runtime.batch,runtime.batchStartSequence=nil,nil
+        if ok then self:_Snapshot(true) end
+        self:CheckSolvency();return ok,err
+    end
+    -- Replace only unpaid obligations using ordinary, replayable ledger entries.
+    for _,entry in ipairs({{bucket=account.payouts,kind="PAYOUT"},{bucket=account.refunds,kind="REFUND"}}) do
+        local names={};for key,item in pairs(entry.bucket or {}) do names[#names+1]={key=key,player=item.player} end
+        for _,item in ipairs(names) do
+            local ok,err=self:RegisterLiability(betID,item.player,0,entry.kind,prefix..":CLEAR:"..entry.kind..":"..item.key,"Result correction")
+            if not ok then return finish(false,err) end
+        end
+    end
+    if delta~=0 then
+        local ok,err=self:RegisterTransaction(adjustment,"MANUAL_ADJUSTMENT",betID,PlayerName(),math.abs(delta),(delta<0 and "-" or "+").."Result correction",function(bank) bank.freeBankReserve=bank.freeBankReserve+delta end)
+        if not ok then return finish(false,err) end
+    end
+    for _,item in ipairs(obligations or {}) do
+        local refund=tostring(item.reason or ""):lower():find("refund",1,true)
+        local kind=refund and "REFUND" or "PAYOUT"
+        local ok,err=self:RegisterLiability(betID,item.name,item.amount,kind,prefix..":NEW:"..kind..":"..Canonical(item.name),item.reason)
+        if not ok then return finish(false,err) end
+    end
+    return finish(true)
+end
 function Bank:CompleteObligation(betID, player, amount, isRefund, transactionID)
     local state, account = self:GetState(), Account(self:GetState(), betID)
     local bucket = isRefund and account.refunds or account.payouts

@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.43"
+local ADDON_VERSION = "0.23.44"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -1517,8 +1517,12 @@ local function AnnounceWager(a)
     if a and a.testMode then return end
     if a and a.result and a.result.cancelled and SamePlayer(a.host, PlayerName()) then Send("CANCEL_FINAL", a.id); return end
     if a and a.result and a.result.rankedDamage and SamePlayer(a.host,PlayerName()) then
-        for bettor,score in pairs(a.rankScores or {}) do Send("RANK_SCORE",a.id,bettor,score,(a.rankPayouts or {})[bettor] or 0,(a.raidRefunds or {})[bettor] or 0) end
-        Send("RANK_END",a.id,a.result.void and 1 or 0,a.rankBest or 0,a.result.name or "",a.bankCut or 0)
+        if (a.rankResultRevision or 0)>0 then
+            Send("RANK_RESULT_REPAIR_BEGIN",a.id,a.rankResultRevision)
+            for index,ranking in pairs(a.rankResults or {}) do Gamble:SendDamageRanking(a,index,ranking,(a.raidUnscoredBosses or {})[index] and "Not scored" or nil) end
+        end
+        for bettor,score in pairs(a.rankScores or {}) do Send("RANK_SCORE",a.id,bettor,score,(a.rankPayouts or {})[bettor] or 0,(a.raidRefunds or {})[bettor] or 0,a.rankResultRevision or 0) end
+        Send("RANK_END",a.id,a.result.void and 1 or 0,a.rankBest or 0,a.result.name or "",a.bankCut or 0,a.rankResultRevision or 0)
         return
     end
     if not a or a.result or not SamePlayer(a.host, PlayerName()) then return end
@@ -1649,7 +1653,10 @@ function Gamble:CloseAuxiliaryWindows()
     end
 end
 
-function Gamble:GetDamageRaceSelection() return state.active end
+function Gamble:GetDamageRaceSelection()
+    if self.uiTab=="DETAIL" and self.detailWagerID then return FindWager(self.detailWagerID) end
+    return state.active
+end
 function Gamble:GetDamageRaceWagers() return state.wagers end
 function Gamble:GetOwnRankBet(a) return OwnBet(a) end
 function Gamble:GetRankMember(a,guid)
@@ -1936,6 +1943,49 @@ function Gamble:SendDamageRanking(a,index,ranking,failureReason)
     Send("RANK_BEGIN",a.id,index)
     for place=1,40 do for guid in pairs(ranking[place] or {}) do Send("RANK_POS",a.id,index,place,guid) end end
     Send("RANK_BOSS",a.id,index,failureReason or "")
+end
+function Gamble:CorrectFinishedRankResult(a,index,ranking)
+    if not a or not a.result or not a.result.rankedDamage or a.result.cancelled or not SamePlayer(a.host,PlayerName()) then return false,"Select your completed Boss Damage wager first." end
+    if (GambleDamageRace and GambleDamageRace:InCombat()) or state.tradeContext or state.pendingTrade then return false,"Close the trade window and wait until combat ends before correcting a result." end
+    if next(a.refundsRolledTo or {}) then return false,"Refunds have already been carried to another wager; automatic correction is blocked." end
+    if GambleBankSecurity and not a.testMode and GambleBankSecurity.CanAmendUnpaidResult then
+        local ok,why=GambleBankSecurity:CanAmendUnpaidResult(a.id);if not ok then return false,"Result correction blocked: "..tostring(why) end
+    end
+    local trial={};for key,value in pairs(a) do trial[key]=value end
+    trial.rankResults={};for key,value in pairs(a.rankResults or {}) do trial.rankResults[key]=value end
+    trial.seriesResults={};for key,value in pairs(a.seriesResults or {}) do trial.seriesResults[key]=value end
+    trial.raidUnscoredBosses={};for key,value in pairs(a.raidUnscoredBosses or {}) do trial.raidUnscoredBosses[key]=value end
+    if index then
+        if not a.bosses[index] or trial.rankResults[index] then return false,"Boss is missing or already scored." end
+        trial.rankResults[index]=ranking;trial.seriesResults[index]={name="Scored",nobody=true};trial.raidUnscoredBosses[index]=nil
+    end
+    local scores,payouts,best,bank,refunds
+    if a.raidNight then scores,payouts,best,bank,refunds=GambleRaidNight:Score(trial)
+    else scores,payouts,best=GambleDamageBets:Score(trial);bank=0;refunds={} end
+    local void=not a.raidNight and best==0
+    local obligations={}
+    for _,bet in pairs(a.bets or {}) do
+        local amount=void and bet.stake or payouts[bet.bettor] or 0
+        if not SamePlayer(bet.bettor,a.host) and amount>0 then obligations[#obligations+1]={name=bet.bettor,amount=amount,wagerID=a.id,reason=void and "Refund" or "Winnings"} end
+    end
+    local revision=(a.rankResultRevision or 0)+1
+    if GambleBankSecurity and not a.testMode then
+        if not GambleBankSecurity.AmendUnpaidResult then return false,"Bank result correction is unavailable; update the complete addon." end
+        local ok,why=GambleBankSecurity:AmendUnpaidResult(a.id,obligations,a.bankCut or 0,bank,"Corrected boss result",revision)
+        if not ok then return false,"Bank correction blocked: "..tostring(why) end
+    end
+    a.rankResults=trial.rankResults;a.seriesResults=trial.seriesResults;a.raidUnscoredBosses=trial.raidUnscoredBosses
+    a.rankScores,a.rankPayouts,a.rankBest,a.bankCut,a.raidRefunds=scores,payouts,best,bank,refunds
+    a.seriesScores,a.seriesPayouts=scores,payouts;a.rankResultRevision=revision
+    a.currentSeriesBoss=nil;a.rankPendingEncounter=nil
+    a.result.void=void;a.result.name=a.raidNight and ("Raid Night settled - bank: "..Money(bank).." (10% + unclaimed rank shares)") or ("Top-"..(a.rankTop or 3).." result — best score: "..best)
+    for i=#state.payments,1,-1 do if state.payments[i].wagerID==a.id then table.remove(state.payments,i) end end
+    for _,payment in ipairs(obligations) do state.payments[#state.payments+1]=payment end
+    Send("RANK_RESULT_REPAIR_BEGIN",a.id,revision)
+    if index then local boss=a.bosses[index];MarkBossDefeated(a.instanceName,boss.name,boss.encounterID);self:SendDamageRanking(a,index,ranking) end
+    for player,score in pairs(scores) do Send("RANK_SCORE",a.id,player,score,payouts[player] or 0,refunds[player] or 0,revision) end
+    Send("RANK_END",a.id,void and 1 or 0,best,a.result.name,bank,revision)
+    SaveSession();self:Refresh();return true
 end
 function Gamble:FinishRaidNight(a)
     if not a or not a.raidNight or a.result or a.setupPending or a.awaitingStart~=false or not SamePlayer(a.host,PlayerName()) then return false end
@@ -5945,9 +5995,14 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
         if (not GambleDamageBets:IsMode(a.mode) and not a.raidNight) or not SamePlayer(sender,a.host) then
             state.lastRankReject="sender/mode rejected: "..tostring(sender).." / "..tostring(a.host).." / "..tostring(a.mode);return
         end
-        if a.result and command~="RANK_SCORE" and command~="RANK_END" then return end
+        local repairData=a.rankRepairIncoming and (command=="RANK_BEGIN" or command=="RANK_POS" or command=="RANK_BOSS")
+        if a.result and command~="RANK_SCORE" and command~="RANK_END" and command~="RANK_RESULT_REPAIR_BEGIN" and not repairData then return end
         if SamePlayer(PlayerName(),a.host) then return end
-        if command=="RANK_RECONFIGURE" then
+        if command=="RANK_RESULT_REPAIR_BEGIN" then
+            local revision=tonumber(p[3])
+            if not revision or revision<=(a.rankResultRevision or 0) or revision%1~=0 then return end
+            a.rankRepairIncoming=revision
+        elseif command=="RANK_RECONFIGURE" then
             if tonumber(p[3]) and tonumber(p[3])>(a.rankListRevision or 0) and not a.currentSeriesBoss and not a.rankPendingEncounter then a.awaitingStart=true;a.locked=false;a.rankAwaitingFinish=nil;a.rankEndBossKilled=nil end
         elseif command=="RANK_SYNC_STATUS" then
             if tonumber(p[3])==a.rankListRevision and p[4]==a.rankListSignature then
@@ -6026,6 +6081,7 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             end
             if GambleDamageBets.bossPick and GambleDamageBets.bossPick.wager==a and GambleDamageBets.bossPick.index==index and GambleDamageBets.bossPickFrame then GambleDamageBets.bossPickFrame:Hide() end
         elseif command=="RANK_SCORE" then
+            if (tonumber(p[7]) or 0)<math.max(a.rankResultRevision or 0,a.rankRepairIncoming or 0) then return end
             local score,payout=tonumber(p[4]),tonumber(p[5])
             if not score or not payout or score<0 or payout<0 then return end
             a.rankScores=a.rankScores or {}; a.rankPayouts=a.rankPayouts or {}
@@ -6034,10 +6090,18 @@ function Gamble:OnAddonMessage(prefix, message, channel, sender)
             a.rankScores[player]=score;a.rankPayouts[player]=payout
             if a.raidNight then a.raidRefunds=a.raidRefunds or {};a.raidRefunds[player]=tonumber(p[6]) or 0 end
         elseif command=="RANK_END" then
+            local revision=tonumber(p[7]) or 0
+            if revision<math.max(a.rankResultRevision or 0,a.rankRepairIncoming or 0) then return end
             a.hostMissing=nil
             a.rankBest=tonumber(p[4]) or 0
             if a.raidNight then a.bankCut=tonumber(p[6]) or 0 end
-            if a.result then a.seriesScores=a.rankScores;SaveSession();self:Refresh();return end
+            if a.result then
+                if a.rankRepairIncoming then
+                    a.rankResultRevision=revision;a.rankRepairIncoming=nil;a.currentSeriesBoss=nil;a.rankPendingEncounter=nil
+                    a.result.void=p[3]=="1";if p[5] and p[5]~="" then a.result.name=p[5] end
+                end
+                a.seriesScores=a.rankScores;a.seriesPayouts=a.rankPayouts;SaveSession();self:Refresh();return
+            end
             self:FinishRankDamage(a,p[3]=="1",p[5]~="" and p[5] or nil,true)
             return
         end
@@ -6846,7 +6910,10 @@ SlashCmdList.GAMBLE = function(input)
         GambleDamageBets:DebugMeter(Gamble,command:match("^debugmeter%s+(.+)$"))
     elseif command:match("^recoverboss%s+.+") then
         local boss,segment=command:match("^recoverboss%s+(.+)%s+(%d+)$")
-        GambleDamageBets:RecoverBossResult(Gamble,state.active,boss or command:match("^recoverboss%s+(.+)$"),tonumber(segment))
+        GambleDamageBets:RecoverBossResult(Gamble,Gamble:GetDamageRaceSelection(),boss or command:match("^recoverboss%s+(.+)$"),tonumber(segment))
+    elseif command=="recalculate" then
+        local ok,why=Gamble:CorrectFinishedRankResult(Gamble:GetDamageRaceSelection())
+        Print(ok and "Completed result recalculated from verified boss results. Unplayed bosses remain refunded." or why)
     elseif command == "debugboss" then
         GambleDamageBets.debugBoss=not GambleDamageBets.debugBoss
         Print("Boss-Debug "..(GambleDamageBets.debugBoss and "aktiv" or "aus")..". Boss ins Ziel nehmen; /gamble debugboss status zeigt den aktuellen Zustand.")
