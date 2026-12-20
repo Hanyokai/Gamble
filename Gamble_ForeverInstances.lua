@@ -563,6 +563,7 @@ D.instances["Hyjal Summit"]={
 -- Also consulted at runtime for wagers saved before these aliases were added.
 D.bossEncounterNames=D.bossEncounterNames or {}
 D.bossEncounterNames["Anara Chillwind"]={"Priestess of the Eclipse"}
+D.bossEncounterNames["Sylvestris Dusksong"]={"Sylvestris and Stormwraith","Sylvestris Dusksong and Stormwraith","Sylvestris Dusksong & Stormwraith"}
 D.bossEncounterNames["Elder Minderel"]={"The Restoration of Ala'ro","Restoration of Ala'ro"}
 D.instances["Barrow Deeps"]={
     {name="Chillhowl",npcID=259867,aliases={"Deepscar Matriarch"},loot={}},

@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.41"
+local ADDON_VERSION = "0.23.43"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -4089,7 +4089,6 @@ function Gamble:RefreshSeriesPopup()
     local activeIndices={}
     for i,boss in ipairs(bosses or {}) do activeIndices[boss.name]=i end
     if hostView then bosses=self:CompleteBossPool(a) end
-    local showResults=state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and state.active.result
     local offset=0
     for _, row in ipairs(self.seriesPopupRows) do row:Hide() end
     for index, boss in ipairs(bosses or {}) do
@@ -4133,8 +4132,7 @@ function Gamble:RefreshSeriesPopup()
         local locked = down or running or unavailable
         row.bossIndex, row.locked = bossIndex, locked and true or false
         row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-offset)
-        row.actual:SetShown(not not showResults)
-        if showResults then row.actual:SetText(GambleDamageBets:BossResultText(state.active,index)) end
+        row.actual:Hide();row.actual:SetText("")
         local rare = GambleData.IsRareBoss(boss)
         row.rareIcon:SetShown(rare)
         if GambleBossPortraits then GambleBossPortraits:Set(row.face,{name=boss.name,npcID=boss.npcID,instanceName=state.active and state.active.instanceName or state.preselectedInstance}) end
@@ -4182,10 +4180,6 @@ function Gamble:RefreshSeriesPopup()
         row.pick:ClearAllPoints();row.pick:SetPoint("TOPLEFT",36,-pickTop);row.pick:SetPoint("TOPRIGHT",-rightInset,-pickTop)
         local pickHeight=max(12,row.pick.GetStringHeight and row.pick:GetStringHeight() or 12)
         local rowHeight=pickTop+pickHeight+6
-        if showResults then
-            row.actual:ClearAllPoints();row.actual:SetPoint("TOPLEFT",36,-rowHeight);row.actual:SetPoint("TOPRIGHT",-rightInset,-rowHeight);row.actual:SetWordWrap(true)
-            rowHeight=rowHeight+max(12,row.actual.GetStringHeight and row.actual:GetStringHeight() or 12)+6
-        end
         row:SetHeight(max(40,rowHeight));offset=offset+max(40,rowHeight)+4
         row:Show()
     end
