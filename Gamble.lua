@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.36"
+local ADDON_VERSION = "0.23.37"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -6824,7 +6824,8 @@ SlashCmdList.GAMBLE = function(input)
     elseif command == "debugmeter" or command:match("^debugmeter%s+.+") then
         GambleDamageBets:DebugMeter(Gamble,command:match("^debugmeter%s+(.+)$"))
     elseif command:match("^recoverboss%s+.+") then
-        GambleDamageBets:RecoverBossResult(Gamble,state.active,command:match("^recoverboss%s+(.+)$"))
+        local boss,segment=command:match("^recoverboss%s+(.+)%s+(%d+)$")
+        GambleDamageBets:RecoverBossResult(Gamble,state.active,boss or command:match("^recoverboss%s+(.+)$"),tonumber(segment))
     elseif command == "debugboss" then
         GambleDamageBets.debugBoss=not GambleDamageBets.debugBoss
         Print("Boss-Debug "..(GambleDamageBets.debugBoss and "aktiv" or "aus")..". Boss ins Ziel nehmen; /gamble debugboss status zeigt den aktuellen Zustand.")

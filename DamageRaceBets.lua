@@ -464,22 +464,23 @@ end
 local function Readable(value)
     return not (canaccessvalue and not canaccessvalue(value)) and not (issecretvalue and issecretvalue(value))
 end
-function B:FindSession(job)
+function B:FindSession(job,selectedID)
     if not C_DamageMeter or not C_DamageMeter.GetAvailableCombatSessions then return nil end
     local ok,sessions=pcall(C_DamageMeter.GetAvailableCombatSessions)
     if not ok or not Readable(sessions) or type(sessions)~="table" then return nil end
-    local candidate
+    local candidates={}
     for _,session in ipairs(sessions) do
         if Readable(session) and Readable(session.name) and Readable(session.sessionID)
             and type(session.name)=="string" and type(session.sessionID)=="number" then
             local matches=self:BossTargetIndex({bosses={{name=job.name,aliases=job.aliases}}},session.name)==1
-            if matches and not (job.sessionsBefore or {})[session.sessionID] then
-                if candidate then return nil,"Multiple new segments match this boss; refusing an ambiguous damage result." end
-                candidate=session.sessionID
+            if matches and not (job.sessionsBefore or {})[session.sessionID] and (not selectedID or selectedID==session.sessionID) then
+                candidates[#candidates+1]=session.sessionID
             end
         end
     end
-    return candidate
+    if #candidates==1 then return candidates[1] end
+    if #candidates>1 then return nil,"Multiple new segments match this boss (IDs: "..table.concat(candidates,", ").."). Select the verified kill segment explicitly; no result was changed." end
+    if selectedID then return nil,"That segment does not match this boss or predates the wager's boss selection; no result was changed." end
 end
 function B:FindRecoveryWager(main,name)
     local found
@@ -524,8 +525,16 @@ function B:DebugMeter(main,offset)
                 local readOK,totals,reason=pcall(GambleDamageRace.ReadNative,GambleDamageRace,a.snapshot,nil,id)
                 if not readOK then log("  Schaden: API-Fehler "..safe(totals))
                 elseif totals then
-                    local players=0; for _ in pairs(totals) do players=players+1 end
-                    log("  Schaden lesbar: "..players.." Spieler.")
+                    local players,positive,total=0,0,0
+                    for _,amount in pairs(totals) do players=players+1;if amount>0 then positive=positive+1 end;total=total+amount end
+                    log("  Schaden lesbar: "..players.." Spieler, "..positive.." mit Schaden, Summe="..string.format("%.0f",total)..".")
+                    local ranking=self:Ranking(totals,math.min(10,self:Places(a)));local places={}
+                    for place=1,math.min(10,self:Places(a)) do
+                        local names={}
+                        for guid in pairs(ranking[place] or {}) do names[#names+1]=tostring(((a.snapshot or {})[guid] or {}).name or guid).." ("..string.format("%.0f",totals[guid])..")" end
+                        table.sort(names);if #names>0 then places[#places+1]=place..". "..table.concat(names," / ") end
+                    end
+                    log("  ID="..id.." Top: "..table.concat(places,"; "))
                 else log("  Schaden nicht lesbar: "..safe(reason)) end
             else log("  Keine Schadensprobe (Wette oder lesbare Segment-ID fehlt).") end
         end
@@ -554,7 +563,7 @@ function B:RememberBossSessions(a,onlyBoss)
         if not a.rankBossTracking[boss.name] then a.rankBossTracking[boss.name]={sessionsBefore=ids,readable=readable==true} end
     end
 end
-function B:RecoverBossResult(main,a,name)
+function B:RecoverBossResult(main,a,name,selectedID)
     local function report(text) if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("Gamble: "..text) end end
     a=a or self:FindRecoveryWager(main,name)
     if not a or a.mode~="BOSS_DAMAGE_SERIES" or a.result or not main:IsRankHost(a) then report("Open your running Boss Damage wager first.");return false end
@@ -570,13 +579,15 @@ function B:RecoverBossResult(main,a,name)
     if participants<2 then report("Recovery refused: fewer than two funded participants.");return false end
     local boss=a.bosses[index];local tracking=(a.rankBossTracking or {})[boss.name]
     local job={name=boss.name,aliases=boss.aliases,sessionsBefore=tracking and tracking.readable and tracking.sessionsBefore or {}}
-    local session,reason=self:FindSession(job)
+    if selectedID and (type(selectedID)~="number" or selectedID<1 or selectedID~=math.floor(selectedID)) then report("Invalid damage segment ID; no result was changed.");return false end
+    local session,reason=self:FindSession(job,selectedID)
     if not session then report(reason or "No unique readable damage segment exists for this boss. Keep the meter history and try again outside combat.");return false end
     local ok,totals,why=pcall(GambleDamageRace.ReadNative,GambleDamageRace,a.snapshot,nil,session)
     if not ok then report("The native damage segment could not be read; no result was changed.");return false end
     if not totals or not next(totals) then report(why or "The boss damage segment contains no readable participant damage.");return false end
     local ranking=self:Ranking(totals,self:Places(a))
     if not next(ranking) then report("The segment has no positive participant damage; no result was changed.");return false end
+    a.rankRecoveredSessions=a.rankRecoveredSessions or {};a.rankRecoveredSessions[index]=session
     main:RecordBossDamage(a,index,ranking)
     report("Recovered "..boss.name.." from damage segment "..session..". Existing predictions and deposits were retained.")
     return true
