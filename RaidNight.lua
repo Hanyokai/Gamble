@@ -1,4 +1,4 @@
--- Raid Night uses independent, equally funded boss/rank pools.
+-- Played stakes form one prize pool, shared in proportion to correct predictions.
 GambleRaidNight={bankPercent=10}
 function GambleRaidNight:Supported(mode) return mode=="BOSS_DAMAGE_SERIES" or mode=="NEXT_BOSS" or mode=="ITEM_DROP" end
 function GambleRaidNight:PreparePicks(a,picks)
@@ -28,6 +28,7 @@ function GambleRaidNight:Score(a,invalid)
     for _,bet in pairs(a.bets or {}) do players[#players+1]=bet end
     table.sort(players,function(x,y) return x.bettor<y.bettor end)
     local scores,payouts,refunds,best,bank={},{},{},0,0
+    local playedPool,totalCorrect=0,0
     local count=#(a.bosses or {})
     if count==0 then return scores,payouts,0,0,refunds end
     local places=(a.raidGame=="DEATH" or a.raidGame=="LOOT") and 1 or a.rankPlaces or a.raidPlaces or a.rankTop or 3
@@ -47,23 +48,32 @@ function GambleRaidNight:Score(a,invalid)
         if invalid or not ranking or (a.raidUnscoredBosses or {})[index] then
             for name,amount in pairs(contributions) do payouts[name]=payouts[name]+amount;refunds[name]=refunds[name]+amount end
         else
-            local fee=math.floor(pool*self.bankPercent/100)
-            bank=bank+fee
-            local available=pool-fee
+            playedPool=playedPool+pool
             for place=1,places do
-                local slice=math.floor(available/places)+(place<=available%places and 1 or 0)
-                local correct={}
                 for _,bet in ipairs(players) do
                     local pick=bet.picks and bet.picks[index]
                     local guid=(a.raidGame=="DEATH" or a.raidGame=="LOOT") and pick and pick.guid or GambleDamageBets:Decode(pick and pick.guid)[place]
                     if guid and ranking[place] and ranking[place][guid] then
-                        correct[#correct+1]=bet.bettor;scores[bet.bettor]=scores[bet.bettor]+1
+                        scores[bet.bettor]=scores[bet.bettor]+1;totalCorrect=totalCorrect+1
                     end
                 end
-                if #correct==0 then bank=bank+slice
-                else for i,name in ipairs(correct) do payouts[name]=payouts[name]+math.floor(slice/#correct)+(i<=slice%#correct and 1 or 0) end end
             end
         end
+    end
+    if totalCorrect==0 then bank=playedPool
+    else
+        bank=math.floor(playedPool*self.bankPercent/100)
+        local prize=playedPool-bank
+        local shares,distributed={},0
+        for _,bet in ipairs(players) do
+            local name=bet.bettor
+            local numerator=prize*scores[name]
+            local amount=math.floor(numerator/totalCorrect)
+            payouts[name]=payouts[name]+amount;distributed=distributed+amount
+            if scores[name]>0 then shares[#shares+1]={name=name,remainder=numerator%totalCorrect} end
+        end
+        table.sort(shares,function(x,y) return x.remainder==y.remainder and x.name<y.name or x.remainder>y.remainder end)
+        for i=1,prize-distributed do local name=shares[i].name;payouts[name]=payouts[name]+1 end
     end
     for _,points in pairs(scores) do best=math.max(best,points) end
     return scores,payouts,best,bank,refunds

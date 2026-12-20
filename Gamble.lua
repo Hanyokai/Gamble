@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.44"
+local ADDON_VERSION = "0.23.45"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -57,8 +57,8 @@ function Gamble:GetRules(mode,wager)
     local context=wager or state.active
     if mode=="RAID_NIGHT" or (context and context.raidNight and mode==context.mode) or (not context and state.raidNightEnabled and self:IsRaidNightInstance() and GambleRaidNight and GambleRaidNight:Supported(mode)) then
         local game=context and context.raidGame or (mode=="NEXT_BOSS" and "DEATH" or mode=="ITEM_DROP" and "LOOT" or "DAMAGE")
-        local rule=game=="DEATH" and "Predict the first group member to die on each boss. Correct predictions split that boss's prize." or game=="LOOT" and "Choose one possible drop per boss. All predictions matching verified boss drops split that boss's prize. Unverifiable loot is refunded." or ("Each boss pot is split equally between the configured Top "..(context and context.rankTop or state.rankTop or 3).." damage places, capped by group size. Correct predictions share their rank portion equally.")
-        return "Raid Night: stake per boss x selected boss count is paid once. "..rule.." Bank fee: 10% of each scored boss pot, plus unclaimed prize portions. If nobody is correct, the bank keeps that boss pot. Unplayed bosses and unreadable results are refunded. Boss list and price are fixed when the lobby opens. The night settles after all bosses, or the host can Finish Raid Night outside combat."
+        local rule=game=="DEATH" and "Predict the first group member to die on each boss. Each correct prediction earns one point." or game=="LOOT" and "Choose one possible drop per boss. Each prediction matching verified boss drops earns one point. Unverifiable loot is refunded." or ("Predict the configured Top "..(context and context.rankTop or state.rankTop or 3).." damage places, capped by group size. Each correctly predicted rank earns one point.")
+        return "Raid Night: stake per boss x selected boss count is paid once. "..rule.." Bank fee: 10% of played stakes. The other 90% is shared in proportion to total correct predictions across the night. If nobody is correct, the bank keeps the played pot. Unplayed bosses and unreadable results are refunded. Boss list and price are fixed when the lobby opens. The night settles after all bosses, or the host can Finish Raid Night outside combat."
     end
     return "|cffffd100Rules|r\n" .. (GambleRules[mode] or "Select a bet type to view its rules.") .. "\n\nParticipants must be in the same party or raid. Payments and trade acceptance are manual. Only confirmed payments count."
 end
@@ -1978,7 +1978,7 @@ function Gamble:CorrectFinishedRankResult(a,index,ranking)
     a.rankScores,a.rankPayouts,a.rankBest,a.bankCut,a.raidRefunds=scores,payouts,best,bank,refunds
     a.seriesScores,a.seriesPayouts=scores,payouts;a.rankResultRevision=revision
     a.currentSeriesBoss=nil;a.rankPendingEncounter=nil
-    a.result.void=void;a.result.name=a.raidNight and ("Raid Night settled - bank: "..Money(bank).." (10% + unclaimed rank shares)") or ("Top-"..(a.rankTop or 3).." result — best score: "..best)
+    a.result.void=void;a.result.name=a.raidNight and ("Raid Night settled - bank: "..Money(bank).." (10%; remaining 90% by correct predictions)") or ("Top-"..(a.rankTop or 3).." result — best score: "..best)
     for i=#state.payments,1,-1 do if state.payments[i].wagerID==a.id then table.remove(state.payments,i) end end
     for _,payment in ipairs(obligations) do state.payments[#state.payments+1]=payment end
     Send("RANK_RESULT_REPAIR_BEGIN",a.id,revision)
@@ -2011,7 +2011,7 @@ function Gamble:FinishRankDamage(a,invalid,reason,fromHost)
     a.locked=true
     a.result={rankedDamage=true,damage=true,void=refund,
         name=refund and (reason or "Nobody predicted a correct place — all stakes will be refunded.") or ("Top-"..(a.rankTop or 3).." result — best score: "..a.rankBest)}
-    if a.raidNight then a.result.name="Raid Night settled - bank: "..Money(a.bankCut or 0).." (10% + unclaimed rank shares)" end
+    if a.raidNight then a.result.name="Raid Night settled - bank: "..Money(a.bankCut or 0).." (10%; remaining 90% by correct predictions)" end
     a.seriesScores,a.seriesPayouts=a.rankScores,a.rankPayouts
     local selected=state.active; state.active=a
     local other={}; for _,payment in ipairs(state.payments) do if payment.wagerID~=a.id then other[#other+1]=payment end end
@@ -2021,7 +2021,7 @@ function Gamble:FinishRankDamage(a,invalid,reason,fromHost)
         Send("RANK_END",a.id,invalid and 1 or 0,a.rankBest or 0,reason or "",a.bankCut or 0)
     end
     if a.raidNight and (SamePlayer(a.host,PlayerName()) or OwnBet(a)) then
-        self.damageResultNotice={id=a.id,raidNight=true,winner=true,headline="Raid Night results",detail="Bank: "..Money(a.bankCut or 0).." (10% + unclaimed shares)",topDamage="Your total: "..Money((a.rankPayouts or {})[PlayerName()] or 0).."\nFull player breakdown: Stakes / Results"}
+        self.damageResultNotice={id=a.id,raidNight=true,winner=true,headline="Raid Night results",detail="Bank: "..Money(a.bankCut or 0).." (10%; remaining 90% by correct predictions)",topDamage="Your total: "..Money((a.rankPayouts or {})[PlayerName()] or 0).."\nFull player breakdown: Stakes / Results"}
     elseif refund and (SamePlayer(a.host,PlayerName()) or OwnBet(a)) then
         self.damageResultNotice={id=a.id,headline=invalid and "Damage Race cancelled" or "Nobody predicted correctly",detail=a.result.name,topDamage=""}
     elseif not refund and not SamePlayer(a.host,PlayerName()) and OwnBet(a) then
@@ -2715,7 +2715,7 @@ function Gamble:ShowWagerInvite(sender, wager)
     if self.inviteJoinButton then self.inviteJoinButton:SetText("View Bet & Join") end
     self.inviteHost:SetText(color .. DisplayName(sender) .. "|r opened a bet!")
     self.inviteText:SetText(WagerLabel(wager) .. "\nMinimum stake: " .. Money(wager.minimum) .. (wager.maxRounds and ("\nRounds: " .. wager.maxRounds) or "") .. "\n\nView the lobby and join?")
-    if wager.raidNight then self.inviteText:SetText(WagerLabel(wager).."\n"..Money(wager.raidPerBoss or 0).." x "..#wager.bosses.." bosses = "..Money(wager.minimum).."\nBank: 10% + unclaimed rank shares.\nView the lobby and join?") end
+    if wager.raidNight then self.inviteText:SetText(WagerLabel(wager).."\n"..Money(wager.raidPerBoss or 0).." x "..#wager.bosses.." bosses = "..Money(wager.minimum).."\nBank: 10%; remaining 90% by correct predictions.\nView the lobby and join?") end
     self.inviteFrame.wager = wager
     self.inviteFrame:Show(); self.inviteFrame:Raise()
 end
@@ -4863,7 +4863,7 @@ function Gamble:Refresh()
                 if a.raidNight then
                     a.raidPerBoss=CurrentStake();a.minimum=a.raidPerBoss*#a.bosses
                     if a.testMode then for _,bet in pairs(a.bets) do bet.stake=a.minimum end end
-                    self.status:SetText("Per boss: "..Money(a.raidPerBoss).." x "..#a.bosses.." bosses = "..Money(a.minimum).." per player\nBank: 10% + unclaimed rank shares. Unplayed bosses are refunded.")
+                    self.status:SetText("Per boss: "..Money(a.raidPerBoss).." x "..#a.bosses.." bosses = "..Money(a.minimum).." per player\nBank: 10%; remaining 90% by correct predictions. Unplayed bosses are refunded.")
                 end
             elseif a.mode == "ITEM_DROP" then
                 self.status:SetText(not state.selectedBoss and "Select the boss, then your item." or WagerLabel({mode="ITEM_DROP",bossName=state.selectedBoss.name}).." Choose your item.")
@@ -4965,7 +4965,7 @@ function Gamble:Refresh()
                 self.seriesSelectedFace:Show()
                 self.status:ClearAllPoints();self.status:SetPoint("TOPLEFT",92,-143);self.status:SetPoint("TOPRIGHT",-18,-143);self.status:SetJustifyH("LEFT")
                 self.status:SetText(boss.name.."\nChoose the player rankings for this boss.")
-                if a.raidNight then self.status:SetText(boss.name.." - Raid Night\n"..Money(a.raidPerBoss).." x "..#a.bosses.." = "..Money(a.minimum).." per player\nBank: 10% + unclaimed rank shares.") end
+                if a.raidNight then self.status:SetText(boss.name.." - Raid Night\n"..Money(a.raidPerBoss).." x "..#a.bosses.." = "..Money(a.minimum).." per player\nBank: 10%; remaining 90% by correct predictions.") end
             end
         end
         local enteredStake = CurrentStake()
@@ -5079,7 +5079,7 @@ function Gamble:Refresh()
     if a.result and #lines == 0 then lines[1] = "No valid stakes." end
     if a.result and a.raidNight then
         local returned=0;for _,amount in pairs(a.raidRefunds or {}) do returned=returned+amount end
-        lines[#lines+1]="Bank share: "..Money(a.bankCut or 0).." (10% + unclaimed shares)"
+        lines[#lines+1]="Bank share: "..Money(a.bankCut or 0).." (10%; remaining 90% by correct predictions)"
         lines[#lines+1]="Refunds for unplayed / unscored bosses: "..Money(returned)
         for name,amount in pairs(a.rankPayouts or {}) do
             local refund=(a.raidRefunds or {})[name] or 0
@@ -5296,7 +5296,7 @@ function Gamble:PrimaryAction()
                 for _, item in ipairs(state.lootItems) do a.lootItems[#a.lootItems + 1] = { id = item.id, name = item.name, link = item.link, icon = item.icon, evidence=item.evidence, sourceNPC=item.sourceNPC, lootSamples=item.lootSamples } end
             end
             a.setupPending = nil;a.reserveOnOpen=nil
-            if a.raidNight then a.context="Raid Night: "..#a.bosses.." bosses; bank: 10% + unclaimed rank shares.";SetMoneyBoxes(a.minimum) end
+            if a.raidNight then a.context="Raid Night: "..#a.bosses.." bosses; bank: 10%; remaining 90% by correct predictions.";SetMoneyBoxes(a.minimum) end
             if a.mode == "DAMAGE_RACE" then
                 local minutes = tonumber(GambleDamageRace.duration:GetText())
                 if not minutes or minutes ~= floor(minutes) or minutes < 1 or minutes > 30 then a.setupPending = true; Print("Duration must be 1–30 whole minutes."); return end
