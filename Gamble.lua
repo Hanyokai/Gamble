@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.40"
+local ADDON_VERSION = "0.23.41"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -4172,7 +4172,11 @@ function Gamble:RefreshSeriesPopup()
         if unavailable then row.pick:SetText("|cff888888Already defeated - unavailable for new predictions|r") end
         if staged then row.pick:SetText("|cffffcc55Pending - click Sync Bosses to add|r") end
         row.pick:SetTextColor(inactive and .55 or 1,inactive and .55 or 1,inactive and .55 or 1)
-        if inactive then row.pick:SetText((row.pick:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")) end
+        if inactive then
+            row.pick:SetText((row.pick:GetText() or ""):gsub("|c(%x%x%x%x%x%x%x%x)",function(color)
+                return color:lower()=="ff55ff55" and "|cff55ff55" or "|cff8c8c8c"
+            end))
+        end
         local titleHeight=max(14,row.boss.GetStringHeight and row.boss:GetStringHeight() or 14)
         local pickTop=5+titleHeight+3
         row.pick:ClearAllPoints();row.pick:SetPoint("TOPLEFT",36,-pickTop);row.pick:SetPoint("TOPRIGHT",-rightInset,-pickTop)
