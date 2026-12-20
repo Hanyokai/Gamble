@@ -8,6 +8,7 @@ local broadcast
 local outgoing,queueHead,sending={},1,false
 local pendingBroadcast=false
 local syncElapsed,lastSync=0,-10
+local pendingPick,acknowledgedPick
 local invited={}
 local labels={R="Rock",P="Paper",S="Scissors"}
 local beats={R="S",P="R",S="P"}
@@ -154,9 +155,17 @@ local function request(command,...)
     if not game then return end
     if host() then R:Request(command,me(),...)
     else
-        if command=="PICK" and own() then own().chosen=true end
+        if command=="PICK" and own() then
+            pendingPick={id=game.id,bout=game.bout,sign=(...),stamp=GetTime and GetTime() or time()}
+            own().chosen=true
+        end
         send(command,game.host,game.id,...); refresh()
     end
+end
+function R:Choose(sign)
+    local p=own()
+    if not game or game.status~="RUNNING" or not labels[sign] or not p or not p.active or p.chosen then return end
+    request("PICK",sign,game.bout)
 end
 function R:Request(command,sender,argument,bout)
     if not host() or not (groupMember(sender) or (game.testBot and (sender=="TestBot" or game.players[key(sender)] and game.players[key(sender)].localTest))) then return end
@@ -164,8 +173,12 @@ function R:Request(command,sender,argument,bout)
     if command=="JOIN" and game.status=="LOBBY" and not p and #players()<40 then
         game.players[key(sender)]={name=sender,paid=game.stake==0,ready=false,active=true,points=0}; broadcast()
     elseif command=="READY" and game.status=="LOBBY" and p and p.paid then p.ready=argument=="1"; broadcast()
-    elseif command=="PICK" and game.status=="RUNNING" and p and p.active and not p.choice and labels[argument] and tonumber(bout)==game.bout then
-        p.choice=argument; p.chosen=true; broadcast(); settleBout()
+    elseif command=="PICK" then
+        local accepted=game.status=="RUNNING" and p and p.active and labels[argument] and tonumber(bout)==game.bout and (not p.choice or p.choice==argument)
+        if not same(sender,me()) then send("PICK_ACK",sender,game.id,bout or 0,accepted and 1 or 0,game.bout) end
+        if accepted and not p.choice then
+            p.choice=argument; p.chosen=true; broadcast(); settleBout()
+        elseif not accepted then broadcast(sender) end
     end
 end
 function R:AddTestPlayer()
@@ -340,7 +353,7 @@ function R:RefreshChoicePopup()
             local b=CreateFrame("Button",nil,popup); b:SetSize(48,48); b:SetPoint("TOPLEFT",(i-1)*60,0)
             b.icon=b:CreateTexture(nil,"ARTWORK"); b.icon:SetAllPoints(); b.icon:SetTexture("Interface\\Icons\\"..icons[sign])
             b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
-            b:SetScript("OnClick",function() if game and game.status=="RUNNING" then request("PICK",sign,game.bout) end end)
+            b:SetScript("OnClick",function() R:Choose(sign) end)
             b:SetScript("OnEnter",function(self)
                 self.icon:SetVertexColor(1,1,.65); self.icon:SetAlpha(1)
                 if self:IsEnabled() then self:LockHighlight() end
@@ -444,7 +457,7 @@ function R:RenderEmbedded(controller,config)
         view.signs={}
         local icons={S="inv_knife_1h_garrison_a_01",R="inv_ore_tin_01",P="inv_misc_paperbundle02a"}
         for i,sign in ipairs({"S","R","P"}) do
-            local b=button(view.play,"",(i-1)*60,-230,function() request("PICK",sign,game.bout) end)
+            local b=button(view.play,"",(i-1)*60,-230,function() R:Choose(sign) end)
             b:SetSize(48,48)
             b.icon=b:CreateTexture(nil,"ARTWORK"); b.icon:SetPoint("TOPLEFT",4,-4); b.icon:SetPoint("BOTTOMRIGHT",-4,4)
             b.icon:SetTexture("Interface\\Icons\\"..icons[sign]); b.sign=sign
@@ -547,6 +560,16 @@ local function receive(message,sender)
     if not readable(message) or not groupMember(sender) or same(sender,me()) then return end
     local p={}; for part in (message.."\t"):gmatch("(.-)\t") do p[#p+1]=part end
     local cmd,id,rev=p[1],p[2],tonumber(p[3])
+    if cmd=="PICK_ACK" then
+        if not game or game.id~=id or not same(sender,game.host) or not pendingPick or pendingPick.id~=id or pendingPick.bout~=rev then return end
+        if p[4]=="1" and game.bout==rev then
+            acknowledgedPick={id=id,bout=rev};if own() then own().chosen=true end
+        else
+            if own() then own().chosen=false end
+            R:RequestSync(true)
+        end
+        pendingPick=nil;refresh();return
+    end
     if cmd=="HELLO" then if host() then broadcast(sender) end; return end
     if cmd=="JOIN" or cmd=="READY" or cmd=="PICK" then if game and game.id==id then R:Request(cmd,sender,p[3],p[4]) end; return end
     if cmd=="STATE" then
@@ -577,7 +600,17 @@ local function receive(message,sender)
     elseif cmd=="HISTORY" then if #incoming.history<15 then incoming.history[#incoming.history+1]=p[4] end
     elseif cmd=="END" then
         local n=0; for _ in pairs(incoming.players) do n=n+1 end
-        if n==incoming.expected then game=incoming; incoming=nil; if game.status=="CLOSED" and (host() or not game.winner) then returnToOverview() end; refresh(); R:ShowInvitation() end
+        if n==incoming.expected then
+            game=incoming;incoming=nil
+            if pendingPick and (pendingPick.id~=game.id or pendingPick.bout~=game.bout or game.status~="RUNNING") then pendingPick=nil end
+            if acknowledgedPick and (acknowledgedPick.id~=game.id or acknowledgedPick.bout~=game.bout or game.status~="RUNNING") then acknowledgedPick=nil end
+            if own() then
+                if own().chosen then pendingPick=nil
+                elseif pendingPick or acknowledgedPick then own().chosen=true end
+            end
+            if game.status=="CLOSED" and (host() or not game.winner) then returnToOverview() end
+            refresh();R:ShowInvitation()
+        end
     end
 end
 local function money()
@@ -622,6 +655,13 @@ frame:SetScript("OnEvent",function(_,event,...)
     elseif event=="TRADE_CLOSED" then local old=trade; if C_Timer then C_Timer.After(1,function() if trade==old then trade=nil end end) end end
 end)
 frame:SetScript("OnUpdate",function(_,elapsed)
+    if pendingPick and not host() then
+        if not game or pendingPick.id~=game.id or pendingPick.bout~=game.bout or game.status~="RUNNING" then pendingPick=nil
+        elseif (GetTime and GetTime() or time())-pendingPick.stamp>=1 then
+            pendingPick.stamp=GetTime and GetTime() or time()
+            send("PICK",game.host,game.id,pendingPick.sign,pendingPick.bout)
+        end
+    end
     syncElapsed=syncElapsed+elapsed; if syncElapsed<5 then return end; syncElapsed=0
     if not host() and main and main.frame and ((game and game.status=="RUNNING" and own()) or (main.frame:IsShown() and (main.uiTab=="RPS_DETAIL" or main.uiTab=="RUNNING"))) then R:RequestSync() end
 end)

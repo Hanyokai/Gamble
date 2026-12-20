@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.34"
+local ADDON_VERSION = "0.23.36"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -2062,19 +2062,20 @@ function Gamble:ProcessAutomaticBossStarts()
     end
     if self.automaticStartFrame and not next(self.pendingAutomaticStarts or {}) then self.automaticStartFrame:SetScript("OnUpdate",nil) end
 end
-function Gamble:StartReadyBet(a, automatic)
+function Gamble:StartReadyBet(a, automatic, encounterStart)
     if not a or not a.awaitingStart or a.setupPending or a.result or a.cancelVote or not SamePlayer(a.host,PlayerName()) then return end
     if automatic and not self:CanStartBet(a) then return end
     if (a.mode=="BOSS_DAMAGE_SERIES" or a.mode=="NEXT_BOSS" or a.mode=="LAST_MAN_STANDING" or a.raidNight) and not self:CanStartBet(a) then return end
     if not GambleReadyCheck or GambleReadyCheck:CountReady(a,SamePlayer)<2 then return end
     if (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and not a.testMode then
-        if self:IsBossConfigurationLocked(a) or (InCombatLockdown and InCombatLockdown()) or GambleDamageRace:InCombat() then
+        if not encounterStart and not self:IsBossConfigurationLocked(a) and GambleDamageBets.RememberBossSessions then GambleDamageBets:RememberBossSessions(a) end
+        if not encounterStart and (self:IsBossConfigurationLocked(a) or (InCombatLockdown and InCombatLockdown()) or GambleDamageRace:InCombat()) then
             self:QueueAutomaticBossStart(a)
             if not automatic and not a.rankStartCombatWarning then Print("Start queued. The bet will activate automatically after combat if all players remain ready and synced."); a.rankStartCombatWarning=true end
             return
         end
         a.rankStartCombatWarning=nil
-        if a.mode=="BOSS_DAMAGE_SERIES" then GambleDamageBets.knownSessions=GambleDamageBets:SessionIDs() end
+        if a.mode=="BOSS_DAMAGE_SERIES" and not encounterStart then GambleDamageBets.knownSessions=GambleDamageBets:SessionIDs() end
     end
     a.rankStartQueued=nil
     if self.pendingAutomaticStarts then self.pendingAutomaticStarts[a.id]=nil end
@@ -3828,6 +3829,7 @@ function Gamble:ApplyRaidExtension(a,boss,total)
     if not a or not a.raidNight or a.result or not boss or total~=a.minimum+a.raidPerBoss then return false end
     for _,entry in ipairs(a.bosses) do if entry.name==boss.name then return false end end
     a.bosses[#a.bosses+1]=boss;a.minimum=total;a.raidExpanded=true
+    if GambleDamageBets.RememberBossSessions then GambleDamageBets:RememberBossSessions(a,boss) end
     a.awaitingStart=true;a.locked=false;a.readyStatus={};a.rankManualSyncNeeded=true
     for _,bet in pairs(a.bets or {}) do
         bet.picks=bet.picks or {};bet.picks[#a.bosses]={guid=a.raidGame=="DAMAGE" and "RANK_PENDING" or "RAID_PENDING",name="No prediction"}
@@ -6819,8 +6821,10 @@ SlashCmdList.GAMBLE = function(input)
         elseif a.result then Print("Result: " .. a.result.name .. "; " .. #OrderedBets() .. " stake(s).")
         else Print((a.locked and "Running" or "Open") .. ": " .. #OrderedBets() .. " stake(s), Minimum " .. Money(a.minimum) .. ".") end
     elseif command == "pay" then Gamble:PayNext()
-    elseif command == "debugmeter" or command:match("^debugmeter%s+%d+$") then
-        GambleDamageBets:DebugMeter(Gamble,command:match("%d+$"))
+    elseif command == "debugmeter" or command:match("^debugmeter%s+.+") then
+        GambleDamageBets:DebugMeter(Gamble,command:match("^debugmeter%s+(.+)$"))
+    elseif command:match("^recoverboss%s+.+") then
+        GambleDamageBets:RecoverBossResult(Gamble,state.active,command:match("^recoverboss%s+(.+)$"))
     elseif command == "debugboss" then
         GambleDamageBets.debugBoss=not GambleDamageBets.debugBoss
         Print("Boss-Debug "..(GambleDamageBets.debugBoss and "aktiv" or "aus")..". Boss ins Ziel nehmen; /gamble debugboss status zeigt den aktuellen Zustand.")
