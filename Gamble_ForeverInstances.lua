@@ -553,13 +553,17 @@ D.instances["Hyjal Summit"]={
     {name="Old Gloomlurker",npcID=250070,loot={}},
     {name="Gharalis the Abyssal",npcID=250075,aliases={"Gharalis"},loot={}},
     {name="Kathris the Haunted",npcID=250077,aliases={"Kathris"},loot={}},
-    {name="Anara Chillwind",npcID=249787,loot={}},
-    {name="Elder Minderel",npcID=253861,aliases={"Elder Minderei","Ala'ro","Restoration of Ala'ro"},loot={}},
+    {name="Anara Chillwind",npcID=249787,aliases={"Priestess of the Eclipse"},loot={}},
+    {name="Elder Minderel",npcID=253861,aliases={"Elder Minderei","Ala'ro","Restoration of Ala'ro","The Restoration of Ala'ro"},loot={}},
     {name="Tracker Stillwind",npcID=250074,loot={}},
     {name="Council of Thorns",npcID=250082,aliases={"Elder Sendariel","Lady Starsong","Baelin Ashleaf","Mave Whisperwind"},loot={}},
     {name="Nythus the Dreambound",aliases={"Nythus the Dreadbound"},loot={}},
     {name="The Wild King",npcID=250079,aliases={"Valdrus Blackthorne"},loot={}},
 }
+-- Also consulted at runtime for wagers saved before these aliases were added.
+D.bossEncounterNames=D.bossEncounterNames or {}
+D.bossEncounterNames["Anara Chillwind"]={"Priestess of the Eclipse"}
+D.bossEncounterNames["Elder Minderel"]={"The Restoration of Ala'ro","Restoration of Ala'ro"}
 D.instances["Barrow Deeps"]={
     {name="Chillhowl",npcID=259867,aliases={"Deepscar Matriarch"},loot={}},
     {name="Elder Tangleclaw",npcID=259904,loot={}},

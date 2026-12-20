@@ -152,6 +152,7 @@ function B:BossTargetIndex(a,name)
     for index,boss in ipairs(a.bosses or {}) do
         if self:NormalizeBossName(boss.name)==name then return index end
         for _,alias in ipairs(boss.aliases or {}) do if self:NormalizeBossName(alias)==name then return index end end
+        for _,alias in ipairs(GambleData and GambleData.bossEncounterNames and GambleData.bossEncounterNames[boss.name] or {}) do if self:NormalizeBossName(alias)==name then return index end end
     end
 end
 -- Legacy entry points intentionally ignore target/popup requests from older clients.
@@ -468,19 +469,29 @@ function B:FindSession(job,selectedID)
     if not C_DamageMeter or not C_DamageMeter.GetAvailableCombatSessions then return nil end
     local ok,sessions=pcall(C_DamageMeter.GetAvailableCombatSessions)
     if not ok or not Readable(sessions) or type(sessions)~="table" then return nil end
-    local candidates={}
+    local candidates,encounters={},{}
     for _,session in ipairs(sessions) do
         if Readable(session) and Readable(session.name) and Readable(session.sessionID)
             and type(session.name)=="string" and type(session.sessionID)=="number" then
             local matches=self:BossTargetIndex({bosses={{name=job.name,aliases=job.aliases}}},session.name)==1
-            if matches and not (job.sessionsBefore or {})[session.sessionID] and (not selectedID or selectedID==session.sessionID) then
+            if matches and not (job.sessionsBefore or {})[session.sessionID] then
                 candidates[#candidates+1]=session.sessionID
+                for _,alias in ipairs(GambleData and GambleData.bossEncounterNames and GambleData.bossEncounterNames[job.name] or {}) do
+                    if self:NormalizeBossName(alias)==self:NormalizeBossName(session.name) then encounters[#encounters+1]=session.sessionID;break end
+                end
             end
         end
     end
+    -- The encounter segment contains the full raid fight; NPC-named fragments
+    -- can contain only incidental damage to a friendly/individual boss actor.
+    local encounterNames=GambleData and GambleData.bossEncounterNames and GambleData.bossEncounterNames[job.name]
+    if encounterNames and #encounterNames>0 then candidates=encounters end
+    if selectedID then
+        for _,id in ipairs(candidates) do if id==selectedID then return id end end
+        return nil,"That segment is not the matching encounter segment or predates this boss selection; no result was changed."
+    end
     if #candidates==1 then return candidates[1] end
     if #candidates>1 then return nil,"Multiple new segments match this boss (IDs: "..table.concat(candidates,", ").."). Select the verified kill segment explicitly; no result was changed." end
-    if selectedID then return nil,"That segment does not match this boss or predates the wager's boss selection; no result was changed." end
 end
 function B:FindRecoveryWager(main,name)
     local found
@@ -506,6 +517,7 @@ function B:DebugMeter(main,offset)
     if not Readable(sessions) or type(sessions)~="table" then log("Segmentliste geschuetzt oder nicht verfuegbar."); return end
     local filter=type(offset)=="string" and not tonumber(offset) and self:NormalizeBossName(offset) or nil
     local a=main:GetDamageRaceSelection() or self:FindRecoveryWager(main,filter)
+    local wantedIndex=a and filter and self:BossTargetIndex(a,filter)
     local count=0; for _ in ipairs(sessions) do count=count+1 end
     offset=math.max(1,math.floor(tonumber(offset) or 1))
     log("Segmente="..count..", Anzeige ab "..offset..", aktive Wette="..safe(a and a.id)..". Ausserhalb von Gruppenkampf testen.")
@@ -513,7 +525,7 @@ function B:DebugMeter(main,offset)
     for i=(filter and 1 or offset),(filter and count or math.min(count,offset+7)) do
         local session=sessions[i]
         local normalized=Readable(session) and type(session)=="table" and self:NormalizeBossName(session.name)
-        if filter and (not normalized or not normalized:find(filter,1,true)) then
+        if filter and (not normalized or (not normalized:find(filter,1,true) and not (wantedIndex and self:BossTargetIndex(a,session.name)==wantedIndex))) then
         elseif not Readable(session) or type(session)~="table" then log(i..": Segment geschuetzt/ungueltig.")
         else
             matches=matches+1
@@ -570,7 +582,8 @@ function B:RecoverBossResult(main,a,name,selectedID)
     if self.jobs[a.id] or a.currentSeriesBoss or a.rankPendingEncounter or GambleDamageRace:InCombat() then report("Wait until combat and the current evaluation have ended.");return false end
     local index=self:BossTargetIndex(a,name)
     if not index or (a.rankResults or {})[index] then report("That boss is not selected or has already been scored.");return false end
-    if not (a.rankBossLocks or {})[index] then report("Recovery refused: no recorded pull lock exists for this boss's predictions.");return false end
+    local pullLocked=(a.rankBossLocks or {})[index]
+    if not pullLocked and not selectedID then report("No pull lock was recorded. Review the correct encounter segment and specify its ID for manual host recovery; no result was changed.");return false end
     local participants=0
     for _,bet in pairs(a.bets or {}) do
         participants=participants+1
@@ -588,6 +601,7 @@ function B:RecoverBossResult(main,a,name,selectedID)
     local ranking=self:Ranking(totals,self:Places(a))
     if not next(ranking) then report("The segment has no positive participant damage; no result was changed.");return false end
     a.rankRecoveredSessions=a.rankRecoveredSessions or {};a.rankRecoveredSessions[index]=session
+    if not pullLocked then a.rankRecoveryReviewed=a.rankRecoveryReviewed or {};a.rankRecoveryReviewed[index]=true end
     main:RecordBossDamage(a,index,ranking)
     report("Recovered "..boss.name.." from damage segment "..session..". Existing predictions and deposits were retained.")
     return true
