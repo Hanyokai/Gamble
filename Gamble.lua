@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.39"
+local ADDON_VERSION = "0.23.40"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -4090,7 +4090,7 @@ function Gamble:RefreshSeriesPopup()
     for i,boss in ipairs(bosses or {}) do activeIndices[boss.name]=i end
     if hostView then bosses=self:CompleteBossPool(a) end
     local showResults=state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and state.active.result
-    local rowHeight=showResults and 58 or 40
+    local offset=0
     for _, row in ipairs(self.seriesPopupRows) do row:Hide() end
     for index, boss in ipairs(bosses or {}) do
         local row = self.seriesPopupRows[index]
@@ -4132,19 +4132,22 @@ function Gamble:RefreshSeriesPopup()
         local running = bossIndex and state.active and state.active.currentSeriesBoss == bossIndex
         local locked = down or running or unavailable
         row.bossIndex, row.locked = bossIndex, locked and true or false
-        row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -((index - 1) * rowHeight)); row:SetHeight(rowHeight-4)
+        row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-offset)
         row.actual:SetShown(not not showResults)
         if showResults then row.actual:SetText(GambleDamageBets:BossResultText(state.active,index)) end
         local rare = GambleData.IsRareBoss(boss)
         row.rareIcon:SetShown(rare)
         if GambleBossPortraits then GambleBossPortraits:Set(row.face,{name=boss.name,npcID=boss.npcID,instanceName=state.active and state.active.instanceName or state.preselectedInstance}) end
         local included=bossIndex~=nil or staged or false
-        row.face:SetDesaturated(not included)
-        row.boss:SetTextColor(included and 1 or .55,included and .82 or .55,included and 0 or .55)
-        row.boss:ClearAllPoints(); row.boss:SetPoint("TOPLEFT", 36, -5); row.boss:SetPoint("TOPRIGHT", hostSelect and -26 or -8, -5)
-        row.pick:ClearAllPoints(); row.pick:SetPoint("TOPLEFT", 36, -21); row.pick:SetPoint("TOPRIGHT", hostSelect and -26 or -8, -21)
+        local inactive=down or unavailable
+        local colored=included and not inactive
+        row.face:SetDesaturated(not colored)
+        row.boss:SetTextColor(colored and 1 or .55,colored and .82 or .55,colored and 0 or .55)
+        local rightInset=hostView and 26 or 8
+        row.boss:ClearAllPoints();row.boss:SetPoint("TOPLEFT",36,-5);row.boss:SetPoint("TOPRIGHT",-rightInset,-5);row.boss:SetWordWrap(true)
+        row.pick:SetWordWrap(true);if row.pick.SetNonSpaceWrap then row.pick:SetNonSpaceWrap(true) end
         local unavailableLabel=state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and " |cffff5555[DAMAGE UNAVAILABLE]|r" or " |cffaaaaaa[SKIPPED]|r"
-        row.boss:SetText(index .. ". " .. boss.name .. (rare and " |cffaaaaaa[OPTIONAL RARE]|r" or "") .. (down and (down.name == "Not scored" and unavailableLabel or " |cffff3333[DOWN]|r") or (unavailable and " |cff888888[DOWN]|r" or (running and " |cffffd100[RUNNING]|r" or ""))))
+        row.boss:SetText(index .. ". " .. boss.name .. (rare and " |cffaaaaaa[OPTIONAL RARE]|r" or "") .. (down and (down.name == "Not scored" and unavailableLabel or " |cffff3333[DOWN]|r") or (unavailable and " |cffff3333[DOWN]|r" or (running and " |cffffd100[RUNNING]|r" or ""))))
         row.pick:SetText("Your prediction: " .. (pick and ClassColoredName(pick.guid, pick.name) or "|cffff5555not selected|r"))
         if state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and pick then
             local names={}
@@ -4156,7 +4159,7 @@ function Gamble:RefreshSeriesPopup()
             row.pick:SetText(#names>0 and table.concat(names," / ") or "|cffff5555No prediction – choose before the pull|r")
         end
         local current=bossIndex and bossIndex==state.seriesStep
-        if bossIndex then
+        if bossIndex and not inactive then
             row:SetBackdropColor(current and .035 or .018,current and .105 or .085,current and .14 or .135,1)
             row:SetBackdropBorderColor(.04,.12,.17,1)
         else
@@ -4168,9 +4171,21 @@ function Gamble:RefreshSeriesPopup()
         if hostSelect and not bossIndex then row.pick:SetText("|cff888888Excluded from this bet|r") end
         if unavailable then row.pick:SetText("|cff888888Already defeated - unavailable for new predictions|r") end
         if staged then row.pick:SetText("|cffffcc55Pending - click Sync Bosses to add|r") end
+        row.pick:SetTextColor(inactive and .55 or 1,inactive and .55 or 1,inactive and .55 or 1)
+        if inactive then row.pick:SetText((row.pick:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")) end
+        local titleHeight=max(14,row.boss.GetStringHeight and row.boss:GetStringHeight() or 14)
+        local pickTop=5+titleHeight+3
+        row.pick:ClearAllPoints();row.pick:SetPoint("TOPLEFT",36,-pickTop);row.pick:SetPoint("TOPRIGHT",-rightInset,-pickTop)
+        local pickHeight=max(12,row.pick.GetStringHeight and row.pick:GetStringHeight() or 12)
+        local rowHeight=pickTop+pickHeight+6
+        if showResults then
+            row.actual:ClearAllPoints();row.actual:SetPoint("TOPLEFT",36,-rowHeight);row.actual:SetPoint("TOPRIGHT",-rightInset,-rowHeight);row.actual:SetWordWrap(true)
+            rowHeight=rowHeight+max(12,row.actual.GetStringHeight and row.actual:GetStringHeight() or 12)+6
+        end
+        row:SetHeight(max(40,rowHeight));offset=offset+max(40,rowHeight)+4
         row:Show()
     end
-    self.seriesPopupContent:SetHeight(max(1, #(bosses or {}) * rowHeight))
+    self.seriesPopupContent:SetHeight(max(1,offset))
 end
 
 function Gamble:UpdateUnstartedSeries()
