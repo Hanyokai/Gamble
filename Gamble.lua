@@ -4,7 +4,7 @@ Gamble = Gamble or {}
 
 local PREFIX = "GambleFW1"
 local VERSION = 32
-local ADDON_VERSION = "0.23.38"
+local ADDON_VERSION = "0.23.39"
 local floor, max = math.floor, math.max
 local DEFAULT_MINIMAP_RADIUS = 104 -- Abstand vom Mittelpunkt; kann auch mit /gamble minimap ZAHL gesetzt werden.
 local DEFAULT_MINIMAP_ANGLE = 225 -- Winkel in Grad; optional mit /gamble minimap RADIUS WINKEL setzen.
@@ -510,6 +510,7 @@ local function IsBossListEntry(instanceName,name)
     if type(name)~="string" or name=="" then return false end
     local dataName=ResolveInstanceDataName(instanceName or "")
     local normalized=NormalizeInstanceName(name)
+    if normalized=="trashdrops" or normalized=="trashloot" or normalized=="recipes" or normalized=="recipespatterns" or normalized=="recipesandpatterns" or normalized=="patterns" then return false end
     local family=GambleData.InstanceFamily and GambleData.InstanceFamily(dataName) or dataName
     if normalized==NormalizeInstanceName(dataName) or normalized==NormalizeInstanceName(family) then return false end
     local portraits=GambleBossPortraitData and GambleBossPortraitData[dataName]
@@ -1799,6 +1800,18 @@ function Gamble:IsBossUnavailable(a,boss)
         current=current.rematchOf and FindWager(current.rematchOf)
     end
     return false
+end
+function Gamble:CompleteBossPool(a)
+    local byName,pool,seen={},{},{}
+    for _,boss in ipairs(a.rankBossPool or a.bosses or {}) do byName[boss.name]=boss end
+    local function add(boss)
+        if not boss or seen[boss.name] or not IsBossListEntry(a.instanceName,boss.name) then return end
+        seen[boss.name]=true;pool[#pool+1]=byName[boss.name] or boss
+    end
+    for _,boss in ipairs(BOSS_FALLBACKS[ResolveInstanceDataName(a.instanceName or "")] or {}) do add(boss) end
+    for _,boss in ipairs(a.rankBossPool or a.bosses or {}) do add(boss) end
+    a.rankBossPool=pool
+    return pool
 end
 function Gamble:StageBossPreview(a,boss)
     if self:IsBossConfigurationLocked(a) then return end
@@ -4071,18 +4084,11 @@ function Gamble:RefreshSeriesPopup()
     end
     local scoredSeries=a and a.mode=="BOSS_DAMAGE_SERIES" and not a.rankSingleBoss and next(a.rankResults or {})~=nil
     local hostSelect=a and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and SamePlayer(a.host,PlayerName()) and not a.result and ((a.awaitingStart~=false and not a.locked) or ((a.raidNight or a.mode=="BOSS_DAMAGE_SERIES") and not a.currentSeriesBoss and not a.rankPendingEncounter and not a.raidPendingLootIndex and (not a.locked or a.raidNight or scoredSeries)))
+    local hostView=a and (a.mode=="BOSS_DAMAGE_SERIES" or a.raidNight) and SamePlayer(a.host,PlayerName()) and not a.result
     if self:IsBossConfigurationLocked(a) then hostSelect=false end
     local activeIndices={}
     for i,boss in ipairs(bosses or {}) do activeIndices[boss.name]=i end
-    if hostSelect then
-        if not a.rankBossPool then a.rankBossPool={};for i,boss in ipairs(bosses) do a.rankBossPool[i]=boss end end
-        bosses=a.rankBossPool
-    end
-    if a and hostSelect then
-        local available={}
-        for _,boss in ipairs(bosses or {}) do if activeIndices[boss.name] or not self:IsBossUnavailable(a,boss) then available[#available+1]=boss end end
-        bosses=available
-    end
+    if hostView then bosses=self:CompleteBossPool(a) end
     local showResults=state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and state.active.result
     local rowHeight=showResults and 58 or 40
     for _, row in ipairs(self.seriesPopupRows) do row:Hide() end
@@ -4116,14 +4122,15 @@ function Gamble:RefreshSeriesPopup()
             self.seriesPopupRows[index] = row
         end
         local bossIndex=activeIndices[boss.name]
+        local unavailable=not bossIndex and a and self:IsBossUnavailable(a,boss)
         local staged=a and ((a.pendingRaidBosses or {})[boss.name] or (a.pendingSeriesBosses or {})[boss.name])
-        row.bossName=boss.name;row.include:SetShown(hostSelect and true or false);row.include:SetChecked(bossIndex~=nil or staged or false)
-        row.include:SetEnabled(not (a and a.raidNight and not a.setupPending and bossIndex) and true or false)
+        row.bossName=boss.name;row.include:SetShown(hostView and true or false);row.include:SetChecked(bossIndex~=nil or staged or false)
+        row.include:SetEnabled(hostSelect and not unavailable and not (a and a.raidNight and not a.setupPending and bossIndex) and true or false)
         local pick = bossIndex and state.seriesPicks[bossIndex]
         local down = bossIndex and state.active and state.active.seriesResults[bossIndex]
         if down then row.include:Disable() end
         local running = bossIndex and state.active and state.active.currentSeriesBoss == bossIndex
-        local locked = down or running
+        local locked = down or running or unavailable
         row.bossIndex, row.locked = bossIndex, locked and true or false
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -((index - 1) * rowHeight)); row:SetHeight(rowHeight-4)
         row.actual:SetShown(not not showResults)
@@ -4137,7 +4144,7 @@ function Gamble:RefreshSeriesPopup()
         row.boss:ClearAllPoints(); row.boss:SetPoint("TOPLEFT", 36, -5); row.boss:SetPoint("TOPRIGHT", hostSelect and -26 or -8, -5)
         row.pick:ClearAllPoints(); row.pick:SetPoint("TOPLEFT", 36, -21); row.pick:SetPoint("TOPRIGHT", hostSelect and -26 or -8, -21)
         local unavailableLabel=state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and " |cffff5555[DAMAGE UNAVAILABLE]|r" or " |cffaaaaaa[SKIPPED]|r"
-        row.boss:SetText(index .. ". " .. boss.name .. (rare and " |cffaaaaaa[OPTIONAL RARE]|r" or "") .. (down and (down.name == "Not scored" and unavailableLabel or " |cffff3333[DOWN]|r") or (running and " |cffffd100[RUNNING]|r" or "")))
+        row.boss:SetText(index .. ". " .. boss.name .. (rare and " |cffaaaaaa[OPTIONAL RARE]|r" or "") .. (down and (down.name == "Not scored" and unavailableLabel or " |cffff3333[DOWN]|r") or (unavailable and " |cff888888[DOWN]|r" or (running and " |cffffd100[RUNNING]|r" or ""))))
         row.pick:SetText("Your prediction: " .. (pick and ClassColoredName(pick.guid, pick.name) or "|cffff5555not selected|r"))
         if state.active and state.active.mode=="BOSS_DAMAGE_SERIES" and pick then
             local names={}
@@ -4159,6 +4166,7 @@ function Gamble:RefreshSeriesPopup()
         local highlight=row:GetHighlightTexture();if highlight then highlight:SetAlpha(bossIndex and .15 or 0) end
         row:SetAlpha(1)
         if hostSelect and not bossIndex then row.pick:SetText("|cff888888Excluded from this bet|r") end
+        if unavailable then row.pick:SetText("|cff888888Already defeated - unavailable for new predictions|r") end
         if staged then row.pick:SetText("|cffffcc55Pending - click Sync Bosses to add|r") end
         row:Show()
     end
